@@ -1,0 +1,37 @@
+MIT License
+
+Copyright (c) 2026 miyabin1701
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+本ソフトウェアは、以下のサードパーティ製ソフトウェア・データを同梱しています。
+それぞれ独自のライセンスが適用されますので、詳細は README.md の「謝辞」および
+本ファイル末尾の各節、同梱の COPYING ファイルをご確認ください。
+
+- MeCab（GPL/LGPL/BSDトリプルライセンス、本プロジェクトはBSD条項で利用）
+- mecab-ipadic / NAIST-JDic / UniDic-CSJ / OpenJTalk辞書（BSD系3条項、詳細は work/final/COPYING）
+- mecab-ipadic付属モデルファイル（mecab-ipadic-2.7.0-20070801U8.model、上記と同一ライセンス）
+- JMdict（jmdict.sqlite）— Creative Commons BY-SA 4.0
+- 青空文庫振り仮名注釈付き音声コーパス由来データ（aozora_corpus.sqlite）— Creative Commons Public Domain Mark
+- Juman++ — Apache License 2.0
+- mecab-ipadic-NEologd（辞書ビルド時に利用者が別途取得、本リポジトリには非同梱）— Apache License 2.0
+- VoiceVox / VoiceVox Core — 各利用規約に従います（同梱していません。エンドユーザーが別途配置）
+- PortAudio、Boost、Qt 6 — それぞれのライセンスに従います

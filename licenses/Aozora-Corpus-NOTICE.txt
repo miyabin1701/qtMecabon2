@@ -1,0 +1,17 @@
+青空文庫振り仮名注釈付き音声コーパス 出典表示
+================================================
+
+qtMecabon2のaozora_corpus.sqliteは、国立国会図書館（NDL）ラボが公開する
+「青空文庫振り仮名注釈付き音声コーパス」から表記・読み・出現数・短い用例を
+抽出し、ローカル検索用SQLiteデータベースへ変換した派生データです。
+
+元データセット:
+https://github.com/ndl-lab/hurigana-speech-corpus-aozora
+
+元リポジトリのLICENSE表示:
+Creative Commons Public Domain Mark
+https://creativecommons.org/publicdomain/mark/1.0/
+
+元データセットの注意事項、読み推定上の制約および推奨引用文献については、
+上記リポジトリのREADMEを参照してください。SQLiteへの形式変換および集計は、
+元データセットに対する新たな権利を主張するものではありません。

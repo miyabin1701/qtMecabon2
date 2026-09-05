@@ -1,0 +1,60 @@
+JMdict / EDRDG Licence Notice
+================================
+
+Data source
+-----------
+
+JMdict (Japanese-English components), maintained by the Electronic
+Dictionary Research and Development Group (EDRDG).
+
+Project:
+https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project
+
+General Dictionary Licence Statement:
+https://www.edrdg.org/edrdg/licence.html
+
+Licence
+-------
+
+The JMdict Japanese and English components, associated documentation, and
+data derived from them are made available under the Creative Commons
+Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0).
+
+Licence deed:
+https://creativecommons.org/licenses/by-sa/4.0/
+
+Full legal code:
+https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Copyright over the covered dictionary data is held by James William Breen
+and the Electronic Dictionary Research and Development Group.
+
+Attribution and redistribution conditions
+------------------------------------------
+
+You may share and adapt the dictionary data, including for commercial use,
+provided that:
+
+1. Appropriate credit is given to EDRDG and the JMdict project.
+2. The source and licence are identified and links to them are provided.
+3. Changes or transformations are indicated.
+4. Adapted dictionary data is distributed under CC BY-SA 4.0 or a compatible
+   licence.
+5. No endorsement by EDRDG is implied.
+
+qtMecabon2 distribution
+------------------------
+
+The file `jmdict.sqlite` distributed with qtMecabon2 is derived from the
+English-only JMdict XML distribution (`JMdict_e.gz`). The dictionary entries
+are converted to SQLite tables and indexes for local lookup. This format
+conversion does not transfer copyright in JMdict data to the qtMecabon2
+authors. The resulting `jmdict.sqlite` remains subject to CC BY-SA 4.0.
+
+The qtMecabon2 application is distributed separately under its own licence;
+the CC BY-SA 4.0 share-alike requirement applies to the JMdict-derived data,
+not to the application code merely using that data.
+
+JMdict data is supplied without warranty. Consult the EDRDG General
+Dictionary Licence Statement linked above for the authoritative conditions,
+warranty disclaimer, liability terms, and update requirements.

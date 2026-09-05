@@ -1,0 +1,73 @@
+#include "mainwindow.h"
+#include "profilemanager.h"
+#include "winpretranslatemessage.h"
+
+#include <QApplication>
+#include <QScreen>
+#include <QLocale>
+#include <QTranslator>
+#include <QMessageBox>
+#include <QPushButton>
+
+int main(int argc, char *argv[])
+{
+    QApplication app(argc, argv);
+    // ✅ プロファイルを先に読み込み（表示設定など含む）
+    ProfileManager::instance().load();
+
+    MainWindow w;
+    {   // 初期ウィンドウサイズ: 全角22文字分の幅・画面高さに合わせる
+        const auto& settings = ProfileManager::instance().settings();
+        QFont editorFont;
+        editorFont.setPointSize(settings.oper.editorFontSize);
+        QFontMetrics fm(editorFont);
+        int charWidth = fm.horizontalAdvance(QChar(0x3042));  // 'あ' で全角幅を計測
+        int initWidth = charWidth * 22 + 60;  // 22文字 + スクロールバー・マージン
+
+        QScreen* screen = QApplication::primaryScreen();
+        int screenH = screen ? screen->availableGeometry().height() : 800;
+        w.resize(initWidth, screenH - 40);
+    }
+    w.setMinimumSize(0, 0);  // ← 明示的に最小サイズをゼロに解放//    QTimer::singleShot(0, this, &WindowedTextEditor::positionZoomButtons);
+
+    // ✅ 表示前に設定反映（位置・サイズなど）
+    const auto& winGeom = ProfileManager::instance().settings().other;
+    if (!winGeom.editorPath.isEmpty()) {
+        // （例）将来のための座標保存などに応じて使う
+    }
+	HWND hwnd = (HWND)(w.winId());  // ← ここで HWND を生成
+
+    // ✅ MainWindow構築済み → 安全に渡せる
+    winPreTranslateMessage* filter = new winPreTranslateMessage(app, hwnd);
+
+    // シグナル接続
+    QObject::connect(filter, &winPreTranslateMessage::sigConsoleDisplayState,
+                     &w, &MainWindow::onConsoleDisplayState);
+
+    QObject::connect(filter, &winPreTranslateMessage::sigAboutbox,
+                     &w, &MainWindow::onAboutboxRequested);
+
+    w.show();
+
+    // 設定パスの存在チェック（不明なパスをユーザーに通知）
+    {
+        QStringList errors = ProfileManager::checkPathSettings();
+        if (!errors.isEmpty()) {
+            QMessageBox box(QMessageBox::Warning, "設定パスが見つかりません",
+                "以下のファイル/フォルダが見つかりません。\n"
+                "設定画面で確認してください。\n\n" + errors.join("\n\n"),
+                QMessageBox::Ok, nullptr);
+            QPushButton* openSettingsBtn = box.addButton("設定を開く", QMessageBox::ActionRole);
+            box.exec();
+            if (box.clickedButton() == openSettingsBtn) {
+                w.openSettingsDialog();
+            }
+        }
+    }
+
+     // ✅ 終了時に設定保存
+//    QObject::connect(&app , &QCoreApplication::aboutToQuit, [] {
+//        ProfileManager::instance().save();
+//    });
+    return app .exec();
+}

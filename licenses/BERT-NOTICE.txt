@@ -1,0 +1,57 @@
+BERT model attribution and licence notice
+=========================================
+
+Files covered
+-------------
+
+  dbStatic/bert/bert_encoder.onnx
+  dbStatic/bert/vocab.txt
+  dbStatic/bert/head_*.bin
+
+Origin
+------
+
+The encoder and vocabulary used by qtMecabon2 were obtained through the
+Yomikata project and are based on the following pretrained model:
+
+  tohoku-nlp/bert-base-japanese-v2
+  https://huggingface.co/tohoku-nlp/bert-base-japanese-v2
+
+The original model was created by Tohoku NLP Group (Inui Laboratory,
+Tohoku University). qtMecabon2 uses an ONNX-converted encoder and separately
+trained, vocabulary-specific classification heads for Japanese reading
+disambiguation. The distributed files are modified/adapted model material;
+they are not the unmodified upstream PyTorch package.
+
+The conversion and classification weights do not contain the source example
+sentences or the user's reading-history database.
+
+Licence
+-------
+
+The upstream model card states Creative Commons Attribution-ShareAlike 3.0:
+
+  CC BY-SA 3.0
+  https://creativecommons.org/licenses/by-sa/3.0/
+
+These BERT model files are redistributed under the same CC BY-SA 3.0 terms.
+Attribution and ShareAlike requirements apply to these files independently
+of qtMecabon2 application's MIT licence.
+
+Yomikata
+--------
+
+The packaging/model workflow was derived from Yomikata:
+
+  https://github.com/passaglia/yomikata
+  Copyright (c) Yomikata contributors
+  Licence: MIT License
+
+The Yomikata software licence does not replace the pretrained model licence.
+
+References
+----------
+
+  BERT: Pre-training of Deep Bidirectional Transformers for Language
+  Understanding, Devlin et al., 2018, https://arxiv.org/abs/1810.04805
+

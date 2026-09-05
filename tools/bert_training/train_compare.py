@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import random
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from bert_vocab_common import Encoder, Head, load_head, read_jsonl, save_head
+
+
+REPORT_FIELDS = [
+    "surface", "train", "test", "classes", "old_correct", "old_total",
+    "new_correct", "new_total", "old_accuracy", "new_accuracy",
+    "observed_correct", "observed_total", "observed_accuracy",
+    "new_comparable_correct", "new_comparable_total", "new_comparable_accuracy",
+]
+
+
+def accuracy(head: Head, vectors: np.ndarray, labels: list[str]) -> tuple[int, int]:
+    index = {label: i for i, label in enumerate(head.classes)}
+    valid = [(vector, index[label]) for vector, label in zip(vectors, labels) if label in index]
+    if not valid:
+        return 0, 0
+    x_values = np.stack([vector for vector, _ in valid])
+    y_values = np.asarray([label for _, label in valid])
+    return int((head.predict(x_values) == y_values).sum()), len(y_values)
+
+
+def train_layer(
+    vectors: np.ndarray, labels: list[str], classes: list[str], epochs: int, learning_rate: float
+) -> torch.nn.Linear:
+    class_index = {label: i for i, label in enumerate(classes)}
+    x_values = torch.tensor(vectors, dtype=torch.float32)
+    y_values = torch.tensor([class_index[label] for label in labels], dtype=torch.long)
+    layer = torch.nn.Linear(x_values.shape[1], len(classes))
+    counts = torch.bincount(y_values, minlength=len(classes)).float()
+    criterion = torch.nn.CrossEntropyLoss(weight=counts.sum() / (len(classes) * counts))
+    optimizer = torch.optim.AdamW(layer.parameters(), lr=learning_rate, weight_decay=1e-4)
+    for _ in range(epochs):
+        optimizer.zero_grad()
+        loss = criterion(layer(x_values), y_values)
+        loss.backward()
+        optimizer.step()
+    return layer
+
+
+def layer_to_head(layer: torch.nn.Linear, classes: list[str]) -> Head:
+    return Head(
+        layer.weight.detach().numpy().copy(),
+        layer.bias.detach().numpy().copy(),
+        classes,
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="語彙別VHEDを学習し現行ヘッドと比較します。")
+    parser.add_argument("--data", type=Path, required=True)
+    parser.add_argument("--model-dir", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--epochs", type=int, default=300)
+    parser.add_argument("--lr", type=float, default=0.01)
+    parser.add_argument("--seed", type=int, default=20260903)
+    args = parser.parse_args()
+
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    encoder = Encoder(args.model_dir)
+    rows = {
+        "train": list(read_jsonl(args.data / "train.jsonl")),
+        "test": list(read_jsonl(args.data / "test.jsonl")),
+    }
+    encoded = {split: defaultdict(list) for split in rows}
+    skipped = []
+    for split, items in rows.items():
+        for row in items:
+            vector = encoder.encode_target(row["words"], row["surface"])
+            if vector is None:
+                skipped.append((split, row["id"], row["surface"], "target_not_single_unique_wordpiece"))
+            else:
+                encoded[split][row["surface"]].append(
+                    (vector, row["label"], row["id"], row.get("observed", ""))
+                )
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    report = []
+    for surface in sorted(encoded["train"]):
+        train = encoded["train"][surface]
+        test = encoded["test"].get(surface, [])
+        classes = sorted({label for _, label, _, _ in train})
+        if len(classes) < 2 or not test:
+            continue
+
+        train_vectors = np.stack([vector for vector, _, _, _ in train])
+        train_labels = [label for _, label, _, _ in train]
+        test_vectors = np.stack([vector for vector, _, _, _ in test])
+        test_labels = [label for _, label, _, _ in test]
+        observed = [reading for _, _, _, reading in test]
+
+        layer = train_layer(train_vectors, train_labels, classes, args.epochs, args.lr)
+        new_head = layer_to_head(layer, classes)
+        save_head(args.out / f"head_{surface}.bin", new_head)
+
+        old_path = args.model_dir / f"head_{surface}.bin"
+        old_ok, old_total = accuracy(load_head(old_path), test_vectors, test_labels) if old_path.exists() else (0, 0)
+        new_ok, new_total = accuracy(new_head, test_vectors, test_labels)
+        observed_pairs = [(value, label) for value, label in zip(observed, test_labels) if value]
+        observed_ok = sum(value == label for value, label in observed_pairs)
+        predictions = [classes[index] for index in new_head.predict(test_vectors)]
+        comparable = [(prediction, value, label) for prediction, value, label in zip(predictions, observed, test_labels) if value]
+        comparable_ok = sum(prediction == label for prediction, _, label in comparable)
+        item = {
+            "surface": surface,
+            "train": len(train),
+            "test": len(test),
+            "classes": "/".join(classes),
+            "old_correct": old_ok,
+            "old_total": old_total,
+            "new_correct": new_ok,
+            "new_total": new_total,
+            "old_accuracy": old_ok / old_total if old_total else None,
+            "new_accuracy": new_ok / new_total if new_total else None,
+            "observed_correct": observed_ok,
+            "observed_total": len(observed_pairs),
+            "observed_accuracy": observed_ok / len(observed_pairs) if observed_pairs else None,
+            "new_comparable_correct": comparable_ok,
+            "new_comparable_total": len(comparable),
+            "new_comparable_accuracy": comparable_ok / len(comparable) if comparable else None,
+        }
+        report.append(item)
+        print(json.dumps(item, ensure_ascii=False))
+
+        all_rows = train + test
+        all_vectors = np.stack([vector for vector, _, _, _ in all_rows])
+        all_labels = [label for _, label, _, _ in all_rows]
+        final_layer = train_layer(all_vectors, all_labels, classes, args.epochs, args.lr)
+        save_head(args.out / "final_heads" / f"head_{surface}.bin", layer_to_head(final_layer, classes))
+
+    with (args.out / "comparison.tsv").open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=REPORT_FIELDS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(report)
+    with (args.out / "skipped.tsv").open("w", encoding="utf-8-sig", newline="") as stream:
+        csv.writer(stream, delimiter="\t").writerows(
+            [("split", "id", "surface", "reason"), *skipped]
+        )
+
+    if not report:
+        print("No trainable surfaces: each surface needs at least two readings and test examples.")
+
+
+if __name__ == "__main__":
+    main()

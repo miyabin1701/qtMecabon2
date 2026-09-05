@@ -1,0 +1,19 @@
+Qt runtime libraries
+====================
+
+qtMecabon2 distributes unmodified Qt 6.5.2 shared libraries and plug-ins.
+They are dynamically linked and may be replaced by compatible builds by the
+recipient. Qt is Copyright (C) The Qt Company Ltd. and other contributors.
+
+The open-source Qt libraries used by this package are distributed under the
+GNU Lesser General Public License version 3. A copy is included as
+Qt-LGPL-3.0.txt.
+
+Qt source code for this release and the component-specific third-party notices
+are available from:
+
+  https://download.qt.io/archive/qt/6.5/6.5.2/single/
+  https://doc.qt.io/qt-6.5/licenses-used-in-qt.html
+
+qtMecabon2 does not modify the Qt libraries. This notice does not change the
+license of qtMecabon2 itself.

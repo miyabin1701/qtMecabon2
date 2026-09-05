@@ -1,0 +1,530 @@
+﻿#include "PreVoiceVoxAnalysisThread.h"
+#include "VoiceVoxCoreWrapper.h"
+#include "PlayState.h"
+//#include "OpenJtalkEntry.h"
+#include "Globals.h"
+#include "profilemanager.h"
+#include "KanaConverter.h"
+#include "Jumanpp.h"
+#include <QCoreApplication>
+#include <QDebug>
+#include <QProcess>
+#include <QDir>
+#include <QFile>
+#include <QTextStream>
+#include <QtConcurrent>
+#include <QFuture>
+
+// juman_correct.txt をアプリフォルダからロードして返す（起動後初回のみ読み込み）
+const QSet<QString>& jumanCorrectSet()
+{
+    static QSet<QString> s;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        // ハードコードデフォルト（ファイルがなくても機能する）
+        s = { "方", "間", "中", "玉", "体", "生", "話", "日当", "後", "大分", "大技", "行っ", "様", "表", "民", "場", "見せ場", "国", "異" };
+        QString path = QCoreApplication::applicationDirPath() + "/juman_correct.txt";
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            QTextStream in(&f);
+            in.setEncoding(QStringConverter::Utf8);
+            while (!in.atEnd()) {
+                QString line = in.readLine().trimmed();
+                if (line.isEmpty() || line.startsWith('#')) continue;
+                s.insert(line);
+            }
+            qDebug() << "[JumanCorrect] loaded" << s.size() << "entries from" << path;
+        } else {
+            qDebug() << "[JumanCorrect] file not found, using defaults:" << path;
+        }
+    }
+    return s;
+}
+
+PreVoiceVoxAnalysisThread::PreVoiceVoxAnalysisThread(QObject* parent)
+    : QThread(parent)
+{
+}
+
+#if 0
+void PreVoiceVoxAnalysisThread::stop()
+{
+    PreVoiceVoxAnalysisThread = true;
+}
+#endif
+
+void PreVoiceVoxAnalysisThread::onLinePlaybackStarted(int lineNumber)
+{	emit linePlaybackStarted(lineNumber);
+}
+
+void PreVoiceVoxAnalysisThread::run()
+{
+    // --- DLLロードチェックと初期化 ---
+    VoiceVoxCoreWrapper& wrapper = VoiceVoxCoreWrapper::instance();
+	if (!wrapper.ensureInitialized()) {
+		qWarning() << "VoiceVoxCoreWrapper: Failed to load DLL at startup";
+		return;
+	}
+	int speakerId = ProfileManager::instance().settings().vvox.speakerId;
+	bool useGpu = ProfileManager::instance().settings().vvox.useGpu;
+	if (!wrapper.initialize(speakerId, useGpu)) {
+//	if (!wrapper.initialize(-1, useGpu)) {
+		qWarning() << "VoiceVoxCoreWrapper: Failed to initialize voicevox-core";
+		return;
+	}
+	if (!m_fastTextThread || !m_fastTextThread->isRunning()) {
+		if (m_fastTextThread) {
+			delete m_fastTextThread;
+			m_fastTextThread = nullptr;
+		}
+		m_fastTextThread = new FastTextThread();
+		connect(m_fastTextThread, &QThread::finished, this, [=]() {
+			m_fastTextThread->deleteLater();
+			m_fastTextThread = nullptr;
+		});
+		connect(m_fastTextThread, &FastTextThread::linePlaybackStarted,
+				this, &PreVoiceVoxAnalysisThread::onLinePlaybackStarted, Qt::QueuedConnection);
+		m_fastTextThread->start();
+	}
+//	openjtalkQueue.clear();
+	ttsQueue.clear();  // 不要なテキストは破棄
+
+	runFlags.fetch_or(Thread_VoiceVox);
+    while (true) {
+        if (openjtalkQueue.empty()) {
+            // キューが空のときだけ Stop チェック
+            auto currentState = PlayStateManager::instance().getPlayState();
+            if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
+                openjtalkQueue.clear();
+                break;
+            }
+            QThread::msleep(10);
+            continue;
+        }
+
+        PreVoiceVoxEntry entry = openjtalkQueue.waitAndPop();
+		if (!entry.isValid()) continue;
+		PipelineBusyGuard busyGuard;  // 次段へpushし終えるまで「処理中」を表明（全文終端の自動Stop誤判定防止）
+
+		// ★ predictKana の前に PreStop チェック（キューに多数残っていても速やかに抜ける）
+		{
+			auto s = PlayStateManager::instance().getPlayState();
+			if (s == PlayState::Stop || s == PlayState::PreStop) {
+				openjtalkQueue.clear();
+				runFlags.fetch_and(~Thread_VoiceVox);
+				return;
+			}
+		}
+
+		qDebug() << "PreVoiceVoxAnalysisThread::run():" << entry.originalText << entry.mecabPosid;
+
+		QString text = entry.originalText.trimmed();
+		text = KanaConverter::convertNumericText(text);
+
+		// Juman++で同形異音語補正（predictKanaと並行して実行）
+		const QSet<QString>& homographSet = jumanCorrectSet();
+		QStringList surfaces = entry.originalText.split(u' ', Qt::SkipEmptyParts);
+		bool hasHomograph = false;
+		for (int i = 0; i < surfaces.size(); ++i) {
+			if (homographSet.contains(surfaces[i])) { hasHomograph = true; break; }
+			// MeCab分割された隣接2語の結合形がhomographSetに登録されている場合も対象
+			if (i + 1 < surfaces.size() && homographSet.contains(surfaces[i] + surfaces[i + 1]))
+				{ hasHomograph = true; break; }
+			// 隣接3語の結合形（例: 見+せ+場→見せ場）が登録されている場合も対象
+			if (i + 2 < surfaces.size() && homographSet.contains(surfaces[i] + surfaces[i + 1] + surfaces[i + 2]))
+				{ hasHomograph = true; break; }
+		}
+QFuture<QMap<QString, QStringList>> jumanFuture;
+		if (hasHomograph) {
+			// 前チャンク末尾を先頭に付加して文脈を与える
+			// 例: チャンク「止めた。」単独では とどめ/とめる/やめる が判定困難
+			//     前チャンク末尾「動きを」を付加→「動きを止めた。」として解析→正しくトメと判定
+			QString jumanInput = entry.prevChunkTailSurface + surfaces.join(QString()).replace('\n', QString()).replace('\r', QString());
+			jumanFuture = QtConcurrent::run([jumanInput]() {
+				return getJumanppTokenMap(jumanInput);
+			});
+		}
+
+		text = text.replace(" ", "");	// 語彙区切りの' 'で誤読が増えるので削除
+if (text.isEmpty()) continue;
+
+        // VoiceVoxで kana（分かち書き読み）取得
+        QString kanaOutput;
+
+        qDebug() << "predictKana START:" << text;
+
+        QString kanaOutputRaw;
+        if (!wrapper.predictKana(text, kanaOutput, &kanaOutputRaw)) {
+            // predictKana失敗時にcontinueで丸ごと読み飛ばすと、「第40話」等の短い見出し行が
+            // ログにも音声にも一切現れず「読み上げが消える」不具合になる（原因不明のまま報告されていた）。
+            // MeCab読みにフォールバックしてチャンク自体は必ず後段へ流す。
+            qWarning() << "VoiceVox kana prediction failed for line:" << entry.lineNumber
+                       << "- falling back to MeCab kana:" << entry.mecabKana;
+            kanaOutput = entry.mecabKana;
+            kanaOutputRaw.clear();
+        }
+        qDebug() << "predictKana END:" << kanaOutput;
+
+		// Juman++結果でVoiceVox読みとMeCab読みを補正
+		QStringList mecabKanas = entry.mecabKana.split(u' ');  // SkipEmptyParts禁止: ？→""等の空スロットを保持してsurfacesとインデックスを揃える
+		const QString origMecabKana = entry.mecabKana;  // Juman++補正前の生MeCab読み（ログ用）
+
+		// VoiceVoxがスペース区切りで返さなかった（単一ブロック）場合の補正:
+		// surfacesが複数あるのにvvPartsが1つの場合でも、
+		// VoiceVoxの結果がMeCab読みの単純結合と一致する場合は正常（例: "ヤメタ"="ヤメ"+"タ"）→フォールバック不要
+		// 一致しない場合のみMeCab読みに差し替え（例: "コオイダンガン" vs MeCab"タカイ ダンガン"）
+		{
+			QStringList vvCheck = kanaOutput.trimmed().split(u' ', Qt::SkipEmptyParts);
+			// 有効なMeCab読みトークン数（句読点等の空スロットを除く）
+			int validMecab = 0;
+			QString mecabJoined;
+			for (const QString& k : mecabKanas) {
+				if (!k.isEmpty() && k != QStringLiteral("ンテウト") && k != QStringLiteral("ンテク")) {
+					++validMecab;
+					mecabJoined += k;
+				}
+			}
+			if (vvCheck.size() == 1 && validMecab > 1) {
+				// VoiceVox単一トークンがMeCab読みの結合と一致 → VoiceVoxが正しい（スペースを入れるだけ）
+				if (vvCheck.first() == mecabJoined) {
+					kanaOutput = mecabKanas.join(u' ');
+					qDebug() << "predictKana split (VV==MeCab concat):" << kanaOutput;
+				} else {
+					// 読みが全く異なる → MeCab読みに差し替え
+					kanaOutput = mecabKanas.join(u' ');
+					qDebug() << "predictKana fallback to MeCab kana:" << kanaOutput;
+				}
+			}
+		}
+
+		if (hasHomograph && jumanFuture.isValid()) {
+			QMap<QString, QStringList> jumanMap = jumanFuture.result();
+			QStringList vvParts = kanaOutput.trimmed().split(u' ', Qt::SkipEmptyParts);
+			for (int i = 0; i < surfaces.size() && i < mecabKanas.size(); ++i) {
+				// MeCabとJuman++でトークン境界が異なる場合に対応
+				// 例: MeCab「行っ」+「た」→ Juman++「行った」
+				// 例: MeCab「大」+「技」→ Juman++「大技」
+				// 例: MeCab「見」+「せ」+「場」→ Juman++「見せ場」
+				// まず単体で検索、なければ次トークンと結合して検索（2トークン→3トークンの順）
+				QString jumanKey = surfaces[i];
+				int combinedCount = 1;
+				if (homographSet.contains(surfaces[i])) {
+					// 単体マッチ優先、なければcombined
+					if (!jumanMap.contains(jumanKey) && i + 1 < surfaces.size()) {
+						QString combined2 = surfaces[i] + surfaces[i + 1];
+						if (jumanMap.contains(combined2)) {
+							jumanKey = combined2;
+							combinedCount = 2;
+						} else if (i + 2 < surfaces.size()) {
+							QString combined3 = combined2 + surfaces[i + 2];
+							if (jumanMap.contains(combined3)) {
+								jumanKey = combined3;
+								combinedCount = 3;
+							}
+						}
+					}
+				} else if (i + 1 < surfaces.size()) {
+					// combined2/combined3がhomographSetに登録されている場合のみ補正対象
+					// （登録なしでcombinedマッチすると無関係な語が誤補正される）
+					QString combined2 = surfaces[i] + surfaces[i + 1];
+					if (homographSet.contains(combined2) && jumanMap.contains(combined2)) {
+						jumanKey = combined2;
+						combinedCount = 2;
+					} else if (i + 2 < surfaces.size() &&
+					           homographSet.contains(combined2 + surfaces[i + 2]) &&
+					           jumanMap.contains(combined2 + surfaces[i + 2])) {
+						jumanKey = combined2 + surfaces[i + 2];
+						combinedCount = 3;
+					} else {
+						continue;
+					}
+				} else {
+					continue;
+				}
+				if (!jumanMap.contains(jumanKey)) continue;
+
+				QStringList jumanReadings = jumanMap[jumanKey];
+				if (jumanReadings.isEmpty()) continue;
+				QString jumanReading = jumanReadings.first();
+				// 「中から」は内部を表す「ナカから」。Juman++が音読み「チュウ」を返す
+				// 場合があるため、直後が格助詞「から」ならMeCabのナカを維持する。
+				if (surfaces[i] == QStringLiteral("中") && i + 1 < surfaces.size()
+				    && surfaces[i + 1] == QStringLiteral("から")) {
+					jumanReading = QStringLiteral("ナカ");
+				}
+				// 国：Juman++の結果は同一チャンク内で「国」が複数回出現すると
+				// surface単位でしか読みを保持しないため、常に最初の出現の読みしか
+				// 取得できない（例:「連合国」→コクの後、単独の「国」も誤ってコクになる）。
+				// この語は音読み複合語（連合国・先進国等、直前が漢字で終わる）ならコク、
+				// 独立した名詞（珍しい国、この国等、直前がひらがな等で終わる）ならクニ、
+				// という表記上の規則性で機械的に判定できるため、Juman++の結果に頼らず
+				// 直前文字種別から直接読みを決定する。
+				if (surfaces[i] == "国") {
+					QString prevTail = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
+					QChar prevLastChar = prevTail.isEmpty() ? QChar() : prevTail.back();
+					bool prevIsKanji = !prevLastChar.isNull() &&
+						prevLastChar.unicode() >= 0x4E00 && prevLastChar.unicode() <= 0x9FFF;
+					// 「ニホン国」のようにカタカナ表記の国名（作中の異世界的表記揺れ）＋「国」も
+					// 「日本国」と同じ音読み複合語のためコク。直前文字種別だけでは拾えない例外。
+					bool prevIsKatakanaCountryName = (prevTail == QStringLiteral("ニホン"));
+					jumanReading = (prevIsKanji || prevIsKatakanaCountryName) ? QStringLiteral("コク") : QStringLiteral("クニ");
+				}
+				// 札：直前が「円」（一万円札・千円札等の紙幣）ならサツ、それ以外（お札・名札等）はフダ。
+				// 金額+円+札という表記上の規則性で機械的に判定できるため、国と同様にJuman++の
+				// 結果に頼らず直前トークンから直接読みを決定する。
+				if (surfaces[i] == "札") {
+					QString prevTail = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
+					jumanReading = (prevTail == QStringLiteral("円")) ? QStringLiteral("サツ") : QStringLiteral("フダ");
+				}
+				// 角：カク/カド/ツノの3読みが同一品詞（名詞,一般）で競合しており文脈依存の
+				// 判別は困難なため通常はJuman++補正を適用しない（Juman++自体もこの語は
+				// 常にカドを返す＝信頼できない）。ただし「角」がチャンク末尾（句点直前・
+				// 文末）に単独で現れると、MeCabが稀に名詞3候補ではなく形容詞「角い」の
+				// 活用形（ガル接続、posid=10）に誤解析することがあり、これは正当な読みが
+				// 存在しない完全な誤り（3読みの選択問題とは別種のバグ）。この場合のみ
+				// 名詞読み（ツノ）へ機械的に補正する。posid=10以外（名詞側の3択）は
+				// 判別できないため一切手を加えない。
+				if (surfaces[i] == "角") {
+					bool isAdjMisparse = (i < entry.mecabPosid.size() && entry.mecabPosid[i] == 10);
+					if (!isAdjMisparse) continue;
+					jumanReading = QStringLiteral("ツノ");
+				}
+				// combinedCount>1 の場合は MeCab 読みも結合トークン分を結合して比較・補正
+				QString mecabReading = mecabKanas[i];
+				for (int c = 1; c < combinedCount; ++c) {
+					if (i + c < mecabKanas.size()) mecabReading += mecabKanas[i + c];
+				}
+				if (jumanReading == mecabReading) continue;
+				// 様：人名接尾（サマ）としてのMeCab読みを優先、Juman++補正をスキップ
+				// ヴァン様など改行分断でインデックスズレが起きてもサマを保護する
+				if (surfaces[i] == "様") continue;
+				// 体：MeCabが助数詞タイと判定済みならJuman++のカラダ補正をスキップ
+				if (surfaces[i] == "体" && mecabReading == "タイ") continue;
+				// 体：Juman++がタイ（助数詞）と誤判定した場合の防御。
+				// タイ（助数詞）は直前が数詞（例:57体）のときのみ正当なので、
+				// 直前が数詞でなければJuman++の補正を却下しMeCabの読み（通常カラダ）を維持する。
+				// 例:「大きな体が」でJuman++が文脈を誤ってタイと解析するケースを防ぐ。
+				if (surfaces[i] == "体" && jumanReading == "タイ" && mecabReading != "タイ") {
+					int prevIdx = i - 1;
+					bool prevIsNumeral = (prevIdx >= 0 && prevIdx < entry.mecabPosid.size()
+					                      && entry.mecabPosid[prevIdx] == 48);  // 名詞,数
+					if (!prevIsNumeral) continue;
+				}
+				// 方：次トークンが「が」、直前トークンが「の」、または直前が指示語(この/その/あの/どの)
+				// 以外で次トークンが「の」のとき、または直前が「た」（動詞タ形連体：〜した方に）で
+				// 次トークンが「に」のときは ホウ（種類・方向）として Juman++ のカタ補正をスキップ。
+				// 「〜の方が」「〜の方に」「〜の方へ」→ ホウ、「知られた方の(パーティー)」→ ホウ、
+				// 「示した方に」「向いた方に」（〜した方向に、の意）→ ホウ、
+				// 「応援していただける方は」「この方の」→ カタ（Juman++補正を適用）
+				if (surfaces[i] == "方" && mecabReading == "ホオ") {
+					bool nextIsGa = (i + 1 < surfaces.size() && surfaces[i + 1] == "が");
+					bool prevIsNo = (i - 1 >= 0 && surfaces[i - 1] == "の");
+					bool nextIsNo = (i + 1 < surfaces.size() && surfaces[i + 1] == "の");
+					bool prevIsDemonstrative = (i - 1 >= 0 &&
+						(surfaces[i - 1] == "この" || surfaces[i - 1] == "その" ||
+						 surfaces[i - 1] == "あの" || surfaces[i - 1] == "どの"));
+					bool prevIsTa = (i - 1 >= 0 && surfaces[i - 1] == "た");
+					bool nextIsNi = (i + 1 < surfaces.size() && surfaces[i + 1] == "に");
+					// 「他の方」（他人・別の人物の意）は「の方が」パターンに一致してもカタが正解
+					// 例：「他の方が使ったとして」
+					bool prevPrevIsHoka = (i - 2 >= 0 && surfaces[i - 2] == "他" && prevIsNo);
+					if (!prevPrevIsHoka &&
+					    (nextIsGa || prevIsNo || (nextIsNo && !prevIsDemonstrative)
+					    || (prevIsTa && nextIsNi))) continue;
+				}
+				// 方：MeCabが既にカタ（人物）と判定済みの場合、Juman++が文脈を考慮せず
+				// ホウ（種類・方向）に誤補正することがある（例：「次の方、ビックリ」で
+				// MeCab自体は文全体のコストから正しくカタを解析しているのに、Juman++が
+				// 「の方」だけを見てホウと誤判定し上書きしてしまう）。
+				// 「の方が」「の方に」「の方へ」のように後続に方向・比較の助詞が続く場合、
+				// または「〜した方に」（〜した方向に、の意）の場合のみ真にホウの可能性が
+				// あるためJuman++補正を適用し、それ以外（「次の方、」「どの方も」等の
+				// 人物指示用法）はMeCabのカタを維持する。
+				if (surfaces[i] == "方" && mecabReading == "カタ" && jumanReading == "ホオ") {
+					bool nextIsGaNiHe = (i + 1 < surfaces.size() &&
+						(surfaces[i + 1] == "が" || surfaces[i + 1] == "に" || surfaces[i + 1] == "へ"));
+					bool prevIsTa = (i - 1 >= 0 && surfaces[i - 1] == "た");
+					bool nextIsNi = (i + 1 < surfaces.size() && surfaces[i + 1] == "に");
+					if (!nextIsGaNiHe && !(prevIsTa && nextIsNi)) continue;
+				}
+				// 間：「間の抜け」「間が抜け」（間抜け＝愚か・うっかりの意）、
+				// 「間もない」（〜してから時間が経っていない、の意）はマ固定、
+				// Juman++のアイダ補正をスキップ（Juman++はこの慣用句を時相名詞アイダと誤判定する）
+				if (surfaces[i] == "間" && mecabReading == "マ") {
+					bool isManukeContext = (i + 2 < surfaces.size()
+						&& (surfaces[i + 1] == "の" || surfaces[i + 1] == "が")
+						&& surfaces[i + 2].startsWith("抜け"));
+					bool isMamonaiContext = (i + 2 < surfaces.size()
+						&& surfaces[i + 1] == "も"
+						&& surfaces[i + 2].startsWith("ない"));
+					// 「応接の間」「茶の間」「床の間」「謁見の間」等、部屋を表す名詞＋の＋間はマ固定
+					// （「食事の間に」のような期間用法のアイダとは異なり、直前が特定の
+					// 部屋関連名詞の場合は名詞そのもの＝部屋の意）
+					bool isRoomContext = (i >= 2 && surfaces[i - 1] == "の"
+						&& (surfaces[i - 2] == "応接" || surfaces[i - 2] == "茶"
+							|| surfaces[i - 2] == "床" || surfaces[i - 2] == "仏"
+							|| surfaces[i - 2] == "居" || surfaces[i - 2] == "客"
+							|| surfaces[i - 2] == "謁見"));
+					if (isManukeContext || isMamonaiContext || isRoomContext) continue;
+				}
+				// 間：「七日間」「なのか間」等、日数＋間（期間を表す複合語）はMeCabの
+				// 生読みカンが正しく、Juman++がアイダ（区切り・隔たりの意の名詞用法）に
+				// 誤補正することがあるためスキップする。
+				if (surfaces[i] == "間" && mecabReading == "カン" && jumanReading == "アイダ") {
+					QString prevSurf = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
+					static const QStringList kDayCountWords = {
+						"ついたち", "ふつか", "みっか", "よっか", "いつか", "むいか",
+						"なのか", "ようか", "ここのか", "とおか", "はつか"
+					};
+					bool prevIsDayCount = prevSurf.endsWith("日") || kDayCountWords.contains(prevSurf);
+					if (prevIsDayCount) continue;
+				}
+				// 行っ：MeCabが既に行く(イッ)と判定済みならJuman++の行う(オコナッ)誤補正をスキップ。
+				// 当初はposid=33(動詞,非自立、「出て行った」等の方向補助用法)限定だったが、
+				// 「行ってくる」（posid=31、動詞,自立の主動詞用法）でもJuman++が同様にオコナッテと
+				// 誤判定することが判明（実機検証: jumanpp_v2.exe単体でも再現、ガーベジ入力起因ではない）。
+				// 行う(オコナウ)は補助動詞用法を持たない（自立用法のみ）ため、posidに関わらず
+				// MeCab自身がイッと解析済みなら常にそちらが正しい。
+				if (surfaces[i] == "行っ" && jumanReading.startsWith("オコナ")
+				    && mecabReading == QStringLiteral("イッ")) continue;
+
+				// VoiceVox仲裁: MeCab≠Juman++の場合、VoiceVoxがどちらに近いかで判断
+				// VoiceVoxがmecabReadingを含む → MeCabが正しい → Juman++補正をスキップ
+				// VoiceVoxがjumanReadingを含む（またはmecabReadingを含まない）→ Juman++を適用
+				// combinedCount>1（複数トークン結合マッチ）の場合はVoiceVoxが複合語を認識できないため仲裁スキップ
+				// homographSet に明示登録されている surface は Juman++ を無条件優先（VoiceVox仲裁スキップ）
+				// 例: 止め（とめる/やめる）は VoiceVox も文脈によって誤読するため仲裁不可
+				// 金：Juman++自身が文中の文脈判定を誤り、カネが正しい場面でキンを返すことがある
+				// （例:「金を集めて」「少なくない金まで」）。止め等と異なりVoiceVoxは概ね正しく
+				// カネ/キンを判別できるため、金だけは無条件優先せずVoiceVox仲裁を有効にする。
+				// 生：「とりあえず、生」（生ビールの意）等でJuman++がナマを文脈誤判定しセイを返す
+				// ことがある一方、VoiceVoxは概ねナマ/セイを正しく判別できるため、金と同様に
+				// 無条件優先せずVoiceVox仲裁を有効にする。
+				bool skipVvArbitration = homographSet.contains(surfaces[i])
+					&& surfaces[i] != QStringLiteral("金") && surfaces[i] != QStringLiteral("生");
+				if (!skipVvArbitration && combinedCount == 1 && mecabReading.length() >= 2) {
+					bool vvHasMecab  = std::any_of(vvParts.begin(), vvParts.end(),
+						[&](const QString& p){ return p.contains(mecabReading); });
+					bool vvHasJuman  = std::any_of(vvParts.begin(), vvParts.end(),
+						[&](const QString& p){ return p.contains(jumanReading); });
+					// VoiceVoxがjumanReadingの末尾部分（mecabReading）のみ返している場合はJuman++を適用
+					// 例: 入る MeCab=イル, Juman++=ハイル, VoiceVox=イル → ハイル.endsWith(イル) → 補正する
+					bool vvIsShortJuman = std::any_of(vvParts.begin(), vvParts.end(),
+						[&](const QString& p){ return jumanReading.endsWith(p) && p != jumanReading; });
+					if (vvHasMecab && !vvHasJuman && !vvIsShortJuman) {
+						qDebug() << "Jumanpp skip (VoiceVox agrees MeCab):" << surfaces[i]
+						         << mecabReading << "!=" << jumanReading;
+						if (ProfileManager::instance().settings().other.showReadingLog)
+							logQueue.push(QString("  Juman++skip: %1 %2→%3(VV仲裁)")
+								.arg(surfaces[i], mecabReading, jumanReading));
+						continue;
+					}
+				}
+
+				// VoiceVoxのkanaでMeCab読みを含む箇所をJuman++読みで置き換える
+				// skipVvArbitration=true（homographSet明示登録）の場合はJuman++が正しいと確定済みなので短い読みでも置換を試みる
+				if (mecabReading.length() >= 3 || skipVvArbitration) {
+					bool replaced = false;
+					for (QString& part : vvParts) {
+						if (part.contains(mecabReading)) { part.replace(mecabReading, jumanReading); replaced = true; break; }
+					}
+					// combinedCount>1 の場合: vvPartsが分割されている（例: ["ヤメ","タ"]）ので隣接2/3パーツ結合で検索
+					if (!replaced && combinedCount >= 2) {
+						for (int vi = 0; vi + 1 < vvParts.size(); ++vi) {
+							QString joined2 = vvParts[vi] + vvParts[vi + 1];
+							if (joined2 == mecabReading) {
+								vvParts[vi] = jumanReading;
+								vvParts.removeAt(vi + 1);
+								replaced = true;
+								break;
+							}
+							if (combinedCount >= 3 && vi + 2 < vvParts.size()) {
+								QString joined3 = joined2 + vvParts[vi + 2];
+								if (joined3 == mecabReading) {
+									vvParts[vi] = jumanReading;
+									vvParts.removeAt(vi + 2);
+									vvParts.removeAt(vi + 1);
+									replaced = true;
+									break;
+								}
+							}
+						}
+						// 上記のいずれでも置換できなかった場合、VoiceVoxのアクセント記号（_/'）が
+						// mecabReadingの途中に挟まっていて単純contains()/完全一致が失敗した可能性がある
+						// （例:「大掃除」でmecabReading="ダイソオジ"に対しVoiceVox生読みが
+						// 「ダイソ'オジオ」とアクセント核の'を挟んで返るため通常のcontains()は不一致になる）。
+						// 記号を無視した位置合わせで再走査し、見つかった範囲（記号込み）をjumanReadingで置換する。
+						if (!replaced && !mecabReading.isEmpty()) {
+							for (QString& part : vvParts) {
+								int ti = 0;
+								int matchStart = -1;
+								for (int pi = 0; pi < part.size(); ++pi) {
+									const QChar c = part.at(pi);
+									if (c == QLatin1Char('_') || c == QLatin1Char('\'')) continue;
+									if (c == mecabReading.at(ti)) {
+										if (ti == 0) matchStart = pi;
+										if (++ti == mecabReading.size()) {
+											part.replace(matchStart, pi - matchStart + 1, jumanReading);
+											replaced = true;
+											break;
+										}
+									} else if (c == mecabReading.at(0)) {
+										ti = 1;
+										matchStart = pi;
+									} else {
+										ti = 0;
+										matchStart = -1;
+									}
+								}
+								if (replaced) break;
+							}
+						}
+					}
+				}
+				// FastTextThreadのMeCabパスでも正しい読みが使われるよう mecabKana も補正
+				mecabKanas[i] = jumanReading;
+				for (int c = 1; c < combinedCount; ++c) {
+					if (i + c < mecabKanas.size()) mecabKanas[i + c].clear();
+				}
+				qDebug() << "Jumanpp correction:" << jumanKey << mecabReading << "->" << jumanReading;
+				if (ProfileManager::instance().settings().other.showReadingLog)
+					logQueue.push(QString("  Juman++fix: %1 %2→%3")
+						.arg(surfaces[i], mecabReading, jumanReading));
+			}
+			kanaOutput = vvParts.join(u' ');
+		}
+
+        // fasttext用エントリを構築（wavは生成しない）
+        FastTextEntry fentry;
+        fentry.chunkId = entry.chunkId;         // ★ chunkId を引き継ぐ
+        fentry.lineNumber = entry.lineNumber;
+        fentry.prevChunkTailPosid = entry.prevChunkTailPosid;
+        fentry.prevChunkTailSurface = entry.prevChunkTailSurface;
+        fentry.originalText = entry.originalText;
+        fentry.rawOriginalText = entry.rawOriginalText;  // ★数字読み変換前の原文
+        fentry.mecabKana     = mecabKanas.join(u' ');  // Juman++補正済み
+        fentry.origMecabKana = origMecabKana;          // Juman++補正前（ログ用）
+        fentry.mecabBaseForm = entry.mecabBaseForm;
+        fentry.mecabPosid = entry.mecabPosid;
+        fentry.voicevoxKana    = kanaOutput.trimmed();
+        fentry.voicevoxKanaRaw = kanaOutputRaw.trimmed();  // _/'記号付き生カナ
+        if (hasHomograph && jumanFuture.isValid())
+            fentry.jumanMap = jumanFuture.result();  // Juman++結果を引き継ぐ（AnalysisThreadで再利用）
+        fentry.correctedKana = QString();  // まだ未補正
+        fentry.wavData = nullptr;          // wav は未生成
+
+		while (fastTextQueue.full()) {
+			if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
+				PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
+				openjtalkQueue.clear();
+				runFlags.fetch_and(~Thread_VoiceVox);
+				return;  // 再生停止中なら抜ける
+			}
+			QThread::msleep(10);
+		}
+        fastTextQueue.push(fentry);
+		qDebug() << "PreVoiceVoxAnalysisThread::run()fastTextQueue.push:" << fentry.voicevoxKana;
+    }
+	runFlags.fetch_and(~Thread_VoiceVox);
+}

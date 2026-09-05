@@ -1,0 +1,140 @@
+# OS / editor settings
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+.vs/
+*.user
+*.suo
+*.vcxproj.user
+launch.vs.json
+CMakeSettings.json
+
+# CMake / Qt build directories and generated files
+/build/
+/build-qtMecabon2-*/
+/cmake-build-*/
+/out/
+qtMecabon2/out/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+build.ninja
+.ninja_*
+compile_commands.json
+*_autogen/
+*.qm
+
+# Compiler and linker outputs
+*.obj
+*.o
+*.exe
+*.dll
+*.ilk
+*.pdb
+*.exp
+*.idb
+*.pch
+*.tlog
+*.lastbuildstate
+*.res
+*.manifest
+
+# Distribution tests and externally obtained data
+/dist/
+/neologd/
+*.vvm
+*.onnx
+
+# Generated dictionaries and training checkpoints
+work/seed/sys.dic
+work/seed/unk.dic
+work/seed/char.bin
+work/seed/matrix.bin
+work/seed/matrixB.bin
+work/seed/corpus_freq.db
+work/seed/model
+work/seed/model-*
+work/seed/model_checkpoint
+work/seed/model_autocorpus
+work/seed/model_corpus_large
+work/seed/model_mycorpus
+work/seed/model_stages.ini
+work/seed/corpus_large_checkpoint.ini
+work/seed/mecab-ipadic-*.model
+work/seed/Neologd.csv
+work/seed/_naist-jdic.csv_
+
+# Dictionary edit backups. Keep intentional removal lists under version control.
+work/seed/*.bak_*
+work/seed/*.removed
+!work/seed/Neologd.csv.removed
+!work/seed/merged_from_neologd-*.csv.removed
+
+# Obsolete pre-merged NEologd subsets. Current builds generate Neologd.csv
+# from the separately downloaded source CSV files instead.
+work/seed/merged_from_neologd-*.csv
+
+# Generated or private corpus data
+work/private/
+work/seed/FantasyNames.csv
+work/seed/HonSura.csv
+work/seed/corpus.[0-9]
+work/seed/corpus.1_before_merge
+work/seed/corpus240428
+work/seed/corpusOrg
+work/seed/corpus_chunk_tmp_*
+work/seed/corpus_large
+work/seed/corpus_large0.txt
+work/seed/testresult.txt
+work/seed/test.txt
+work/seed/mycorpus*.txt
+work/seed/webnovel_ruby/
+work/*.resume.json
+work/*.txt
+
+# Runtime databases and generated working data
+qtMecabon*.ini
+qtmecabon*.ini
+work/final/
+work/etc/
+work/*.sqlite
+work/*.sqlite-*
+work/seed/context_reading.sqlite
+work/seed/ai_output_dict.csv
+qtMecabon2/*.sqlite
+qtMecabon2/*.db
+build-qtMecabon2-*/*.sqlite
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.sqlite-journal
+
+# Investigation output and temporary reports
+work/analysis_backup/
+tools/morph_compare/results/
+tools/nbest_training/experiment_*/
+work/seed/autocorpus*.txt
+work/seed/autocorpus*.tsv
+work/seed/FantasyNames.csv
+work/**/HonSura.csv
+work/**/honsura.csv
+audit_x_disabled.txt
+git_add_preview.txt
+
+# Logs, backups and large archives
+*.log
+*.bak
+*.bak_*
+*.zip
+*.7z
+dirs.egg
+work/seed_backup_*/
+
+# MeCab source-tree build outputs
+mecab_src/**/x64/
+mecab_src/**/*.lib
+
+# Python cache
+__pycache__/
+*.py[cod]

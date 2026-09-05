@@ -1,0 +1,44 @@
+name: 誤読レポート
+description: 読み上げの誤読を報告する（暗号化診断データ添付用）
+title: "[誤読] "
+labels: ["misread-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ## このIssueについて
+        下の「暗号化診断データ」欄には、誤読箇所の品詞・読み・原文抜粋などの診断情報を、
+        開発者のみが復号できる形式で暗号化した文字列を貼り付けてください。
+
+        読み上げ対象には小説等の著作物本文が含まれるため、診断に必要な原文の抜粋を
+        第三者が閲覧できる形でIssueに直接貼らないよう、暗号化してから投稿する仕様に
+        しています。意味不明な文字列に見えますが、スパムではありませんのでご了承ください。
+
+        （この説明文自体は投稿されるIssue本文には含まれません）
+
+  - type: input
+    id: comment
+    attributes:
+      label: 誤読箇所の簡単な説明（任意）
+      description: 短い例のみでOKです。長い引用は入力しないでください。
+      placeholder: 例）角→カクと誤読（正しくはツノ）
+    validations:
+      required: false
+
+  - type: input
+    id: genre
+    attributes:
+      label: 読んでいた小説の分野（任意）
+      description: ファンタジー/現代/歴史 等。辞書・コーパスの分野別整理に使います（コード側の修正の場合は分野を問わず共通で直ります）
+      placeholder: 例）ファンタジー
+    validations:
+      required: false
+
+  - type: textarea
+    id: encrypted-data
+    attributes:
+      label: 暗号化診断データ
+      description: アプリの「誤読レポート送信用にエクスポート」機能で生成した文字列を貼り付けてください
+      render: text
+    validations:
+      required: true
