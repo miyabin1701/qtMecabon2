@@ -135,6 +135,27 @@ URLを入れるだけで取得開始。全話を一括DLするのではなく「
 
 操作の様子は、[qtMecabon2 操作デモ動画](https://github.com/miyabin1701/qtMecabon2/releases/tag/demo-videos-2026-08-30)で確認できます。動画はアプリ本体の配布ZIPとは別ファイルです。
 
+### 操作デモ動画
+
+下の画面をクリックすると、操作デモ動画のReleaseページを開きます。
+
+<table>
+<tr>
+<td><a href="https://github.com/miyabin1701/qtMecabon2/releases/tag/demo-videos-2026-08-30"><img src="docs/screenshots/misread-report.png" alt="誤読レポートの操作デモ動画を開く"></a></td>
+<td><a href="https://github.com/miyabin1701/qtMecabon2/releases/tag/demo-videos-2026-08-30"><img src="docs/screenshots/misread-report-nbest.png" alt="N-best候補を使った誤読レポートの操作デモ動画を開く"></a></td>
+</tr>
+<tr>
+<td>誤読箇所を選択してレポートを登録する画面</td>
+<td>N-best候補と解析ログを確認しながら誤読を登録する画面</td>
+</tr>
+<tr>
+<td colspan="2" align="center"><a href="https://github.com/miyabin1701/qtMecabon2/releases/tag/demo-videos-2026-08-30"><img src="docs/screenshots/reading-analysis-demo.png" alt="読み上げ・解析画面の操作デモ動画を開く"></a></td>
+</tr>
+<tr>
+<td colspan="2" align="center">読み上げ本文と解析・情報ログの操作デモ</td>
+</tr>
+</table>
+
 <table>
 <tr><td><img src="docs/screenshots/main-menu.png" alt="メイン画面の右クリックメニュー"></td><td><img src="docs/screenshots/info-menu.png" alt="解析・情報ログの右クリックメニュー"></td></tr>
 <tr><td>読み上げ位置から解析や誤読登録を行うメニュー。N-best候補の選択、読み上げの一時停止・再開、ブックマーク、ファイル操作をまとめています。</td><td>解析結果を調査・修正するメニュー。CSV・広辞苑・JMdict検索、未知語登録、アクセント調整、コーパス操作、辞書ビルドを実行できます。</td></tr>
