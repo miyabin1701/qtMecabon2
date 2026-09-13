@@ -78,6 +78,7 @@ private:
     QLineEdit* systemDicBuildEdit = nullptr;
     QLineEdit* neologdCsvDirEdit = nullptr;
     QLineEdit* novelSaveFolderEdit = nullptr;
+    QLineEdit* aiVocabularyNovelFolderEdit = nullptr;
 
     // Other
     QLineEdit* openJtalkDictEdit = nullptr;

@@ -46,6 +46,7 @@ compile_commands.json
 /neologd/
 *.vvm
 *.onnx
+/models/bert_heads/
 
 # Generated dictionaries and training checkpoints
 work/seed/sys.dic

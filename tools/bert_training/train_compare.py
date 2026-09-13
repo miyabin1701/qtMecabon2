@@ -18,17 +18,21 @@ REPORT_FIELDS = [
     "new_correct", "new_total", "old_accuracy", "new_accuracy",
     "observed_correct", "observed_total", "observed_accuracy",
     "new_comparable_correct", "new_comparable_total", "new_comparable_accuracy",
+    "old_missing_classes", "old_missing_examples",
 ]
 
 
-def accuracy(head: Head, vectors: np.ndarray, labels: list[str]) -> tuple[int, int]:
+def accuracy(
+    head: Head, vectors: np.ndarray, labels: list[str], count_unknown_as_wrong: bool = False
+) -> tuple[int, int]:
     index = {label: i for i, label in enumerate(head.classes)}
     valid = [(vector, index[label]) for vector, label in zip(vectors, labels) if label in index]
     if not valid:
         return 0, 0
     x_values = np.stack([vector for vector, _ in valid])
     y_values = np.asarray([label for _, label in valid])
-    return int((head.predict(x_values) == y_values).sum()), len(y_values)
+    total = len(labels) if count_unknown_as_wrong else len(y_values)
+    return int((head.predict(x_values) == y_values).sum()), total
 
 
 def train_layer(
@@ -107,7 +111,12 @@ def main() -> None:
         save_head(args.out / f"head_{surface}.bin", new_head)
 
         old_path = args.model_dir / f"head_{surface}.bin"
-        old_ok, old_total = accuracy(load_head(old_path), test_vectors, test_labels) if old_path.exists() else (0, 0)
+        old_head = load_head(old_path) if old_path.exists() else None
+        # A class absent from the old head is not "non-comparable": at runtime
+        # it can never be predicted and must count as an error.
+        old_ok, old_total = accuracy(old_head, test_vectors, test_labels, True) if old_head else (0, len(test_labels))
+        old_missing = sorted(set(test_labels) - set(old_head.classes)) if old_head else sorted(set(test_labels))
+        old_missing_examples = sum(label in old_missing for label in test_labels)
         new_ok, new_total = accuracy(new_head, test_vectors, test_labels)
         observed_pairs = [(value, label) for value, label in zip(observed, test_labels) if value]
         observed_ok = sum(value == label for value, label in observed_pairs)
@@ -131,6 +140,8 @@ def main() -> None:
             "new_comparable_correct": comparable_ok,
             "new_comparable_total": len(comparable),
             "new_comparable_accuracy": comparable_ok / len(comparable) if comparable else None,
+            "old_missing_classes": "/".join(old_missing),
+            "old_missing_examples": old_missing_examples,
         }
         report.append(item)
         print(json.dumps(item, ensure_ascii=False))

@@ -2,13 +2,30 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$SourceDir,
 
-    [Parameter(Mandatory = $true)]
     [string]$OutputZip
 )
 
 $ErrorActionPreference = 'Stop'
 
 $sourcePath = (Resolve-Path -LiteralPath $SourceDir).Path.TrimEnd('\', '/')
+
+$cmakeListsPath = Join-Path $sourcePath 'qtMecabon2\CMakeLists.txt'
+if (-not [System.IO.File]::Exists($cmakeListsPath)) {
+    throw "Cannot determine the application version because CMakeLists.txt is missing: $cmakeListsPath"
+}
+$cmakeLists = [System.IO.File]::ReadAllText($cmakeListsPath)
+$versionMatch = [regex]::Match(
+    $cmakeLists,
+    'project\s*\(\s*qtMecabon2\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)',
+    [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+if (-not $versionMatch.Success) {
+    throw "Cannot determine qtMecabon2 version from: $cmakeListsPath"
+}
+$releaseVersion = $versionMatch.Groups[1].Value
+if ([string]::IsNullOrWhiteSpace($OutputZip)) {
+    $OutputZip = Join-Path ([System.IO.Directory]::GetParent($sourcePath).FullName) `
+        "qtMecabon2-v$releaseVersion-windows-x64.zip"
+}
 $outputPath = [System.IO.Path]::GetFullPath($OutputZip)
 
 $pythonCommand = Get-Command python -ErrorAction SilentlyContinue
@@ -56,6 +73,7 @@ $requiredDataFiles = @(
     'docs\screenshots\dictionary-build-log.png',
     'docs\screenshots\version-info.png',
     'work\seed\addWord.csv',
+    'work\seed\auto_collection_vocabulary.json',
     'work\seed\merged_from_unidic_csj_lex.csv',
     'work\seed\dicrc',
     'work\seed\char.def',
@@ -209,6 +227,7 @@ finally {
 }
 
 Write-Host "Release ZIP created: $outputPath"
+Write-Host "Version: $releaseVersion"
 Write-Host 'Included: static databases, sample analysis/NBestDB tools, and licence notices'
 Write-Host "Included: BERT encoder, vocabulary, and $($bertHeads.Count) reading heads"
 Write-Host 'Included: vvm/ placement directory and guide (voice models are not included)'

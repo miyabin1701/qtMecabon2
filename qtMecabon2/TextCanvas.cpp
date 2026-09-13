@@ -13,6 +13,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProgressDialog>
+#include "MisreadContextRule.h"
 #include <QCryptographicHash>
 #include <QUuid>
 #include "decodefileautoencoding.h"
@@ -30,12 +32,18 @@
 #include <QMouseEvent>
 #include <QTimer>
 #include <QEventLoop>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QLockFile>
+#include <QTextStream>
 #include <QPainter>
 #include <QStyleOptionButton>
 #include <QFont>
 #include <QPoint>
 #include <algorithm>  // ✅ ← 正しいスペル
 #include <functional>
+#include <cmath>
+#include <limits>
 #include <QString>
 #include <QRegularExpression>
 #include <QShortcut>
@@ -55,12 +63,355 @@
 #include "ContextReadingDb.h"
 #include "VocabularyDb.h"
 #include "KanaConverter.h"
+#include "Jumanpp.h"
 
 //using namespace PlayStateController;
 extern QString portaudioVersion();
 
 
 class MainWindow;
+
+QVector<WakatiCorrectionWidget::NBestCandidate> runNBestAnalysis(const QString& rawText, int N);
+
+class SelectableCandidateLabel final : public QLabel
+{
+public:
+    using QLabel::QLabel;
+    std::function<void()> clickAction;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        QLabel::mouseReleaseEvent(event);
+        if (event->button() == Qt::LeftButton && selectedText().isEmpty() && clickAction)
+            clickAction();
+    }
+};
+
+namespace {
+
+QString jumanReferenceAnalysis(const QString& text)
+{
+    const QString raw = getRawOutputJumanpp(text);
+    if (raw.trimmed().isEmpty()) return {};
+
+    QStringList tokens;
+    QString currentSurface;
+    const QStringList lines = raw.split(u'\n', Qt::SkipEmptyParts);
+    for (const QString& line : lines) {
+        if (line.trimmed() == QStringLiteral("EOS")) break;
+        const QStringList fields = line.split(u' ', Qt::SkipEmptyParts);
+        if (fields.size() < 2 || fields[0].startsWith(u'*')) continue;
+        if (fields[0] == QStringLiteral("@")) {
+            if (fields.size() >= 3 && !currentSurface.isEmpty())
+                tokens.append(QStringLiteral("（別候補 %1）").arg(fields[2]));
+            continue;
+        }
+        currentSurface = fields[0];
+        tokens.append(QStringLiteral("%1［%2］").arg(fields[0], fields[1]));
+    }
+    return tokens.join(QStringLiteral(" / "));
+}
+
+struct AutoCorpusEmission {
+    QString targetSurface;
+    QString correctReading;
+    QString block;
+};
+
+QString normalizedCorpusReading(QString reading)
+{
+    reading.remove(u' ');
+    reading.remove(QChar(0x3000));
+    return KanaConverter::hiraganaToKatakana(reading);
+}
+
+bool appendKanaProperNounToAiDictionary(const QString& surface, const QString& reading)
+{
+    const QString path = ProfileManager::aiOutputDictPath();
+    QLockFile lock(path + QStringLiteral(".lock"));
+    lock.setStaleLockTime(30000);
+    if (!lock.tryLock(5000)) return false;
+
+    QFile file(path);
+    if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QTextStream in(&file);
+        while (!in.atEnd()) {
+            const QString line = in.readLine();
+            if (line.startsWith(surface + u',')) {
+                lock.unlock();
+                return true;
+            }
+        }
+        file.close();
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (!file.open(QIODevice::Append | QIODevice::Text)) {
+        lock.unlock();
+        return false;
+    }
+    QTextStream out(&file);
+    out.setEncoding(QStringConverter::Utf8);
+    out << QStringLiteral("%1,1288,1288,9000,名詞,固有名詞,一般,*,*,*,%1,%2,%2,*,*")
+               .arg(surface, reading)
+        << Qt::endl;
+    file.close();
+    lock.unlock();
+    qInfo() << "[AutoCorpus/kana-proper] staged dictionary entry" << surface << reading;
+    return true;
+}
+
+// Return one mecab-cost-train block only when the selected path has a valid
+// reading/pronunciation for every token and contains the exact target span.
+// A single unknown token makes the whole sentence unsafe as training data.
+QString confirmedAutoCorpusBlock(const WakatiCorrectionWidget::NBestCandidate& candidate,
+                                 const QString& targetSurface,
+                                 const QString& correctReading)
+{
+    if (targetSurface.isEmpty() || correctReading.isEmpty()
+        || candidate.surfaces.isEmpty()
+        || candidate.surfaces.size() != candidate.features.size())
+        return {};
+
+    static const QRegularExpression kanaProperPattern(QStringLiteral("^[ァ-ヶー・]{2,}$"));
+    QStringList tokenReadings;
+    QStringList corpusFeatures = candidate.features;
+    QVector<QPair<QString, QString>> kanaUnknowns;
+    tokenReadings.reserve(candidate.features.size());
+    for (int i = 0; i < candidate.features.size(); ++i) {
+        const QStringList fields = candidate.features[i].split(u',');
+        const bool unknown = candidate.unknownFlags.value(i, false)
+            || fields.size() <= 8 || fields[7].isEmpty() || fields[7] == QStringLiteral("*")
+            || fields[8].isEmpty() || fields[8] == QStringLiteral("*");
+        if (unknown) {
+            const QString surface = candidate.surfaces[i];
+            if (!kanaProperPattern.match(surface).hasMatch()) return {};
+            const QString reading = normalizedCorpusReading(surface);
+            QString comparableSurface = surface;
+            QString comparableReading = reading;
+            comparableSurface.remove(u'・');
+            comparableReading.remove(u'・');
+            if (normalizedCorpusReading(comparableSurface) != comparableReading) return {};
+            corpusFeatures[i] = QStringLiteral("名詞,固有名詞,一般,*,*,*,%1,%2,%2,*,*")
+                                    .arg(surface, reading);
+            tokenReadings.append(reading);
+            kanaUnknowns.append({surface, reading});
+        } else {
+            tokenReadings.append(normalizedCorpusReading(fields[7]));
+        }
+    }
+
+    const QString expectedReading = normalizedCorpusReading(correctReading);
+    bool exactTargetFound = false;
+    for (int first = 0; first < candidate.surfaces.size() && !exactTargetFound; ++first) {
+        QString surface;
+        QString reading;
+        for (int last = first; last < candidate.surfaces.size(); ++last) {
+            surface += candidate.surfaces[last];
+            reading += tokenReadings[last];
+            if (surface == targetSurface && reading == expectedReading) {
+                exactTargetFound = true;
+                break;
+            }
+            if (!targetSurface.startsWith(surface)) break;
+        }
+    }
+    if (!exactTargetFound) return {};
+
+    // The next dictionary build imports ai_output_dict.csv before cost training,
+    // so these nodes are known when this corpus block is consumed.
+    for (const auto& unknown : kanaUnknowns) {
+        if (!appendKanaProperNounToAiDictionary(unknown.first, unknown.second)) return {};
+    }
+
+    QString block;
+    for (int i = 0; i < candidate.surfaces.size(); ++i)
+        block += candidate.surfaces[i] + u'\t' + corpusFeatures[i] + u'\n';
+    block += QStringLiteral("EOS\n");
+    return block;
+}
+
+int appendConfirmedAutoCorpus(const QVector<AutoCorpusEmission>& candidates)
+{
+    if (candidates.isEmpty()) return 0;
+    static QMutex autoCorpusMutex;
+    QMutexLocker lock(&autoCorpusMutex);
+
+    const QString seedDir = QDir(ProfileManager::instance().settings().mecab.systemDictionaryBuildFolder)
+                                .filePath(QStringLiteral("seed"));
+    QDir().mkpath(seedDir);
+    const QString corpusPath = QDir(seedDir).filePath(QStringLiteral("autocorpus.txt"));
+
+    QLockFile fileLock(corpusPath + QStringLiteral(".lock"));
+    fileLock.setStaleLockTime(30000);
+    if (!fileLock.tryLock(5000)) return 0;
+
+    QString existing;
+    QFile input(corpusPath);
+    if (input.open(QIODevice::ReadOnly | QIODevice::Text))
+        existing = QString::fromUtf8(input.readAll());
+
+    const QString connectionName = QStringLiteral("autocorpus_balance_%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+    db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
+    db.setDatabaseName(QDir(ProfileManager::misreadReportDir())
+                           .filePath(QStringLiteral("nbest_training.sqlite")));
+    if (!db.open()) {
+        fileLock.unlock();
+        QSqlDatabase::removeDatabase(connectionName);
+        return 0;
+    }
+    QSqlQuery schema(db);
+    const bool schemaOk = schema.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS autocorpus_output_counts("
+        "target_surface TEXT NOT NULL,correct_reading TEXT NOT NULL,output_count INTEGER NOT NULL DEFAULT 0,"
+        "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,PRIMARY KEY(target_surface,correct_reading))"))
+        && schema.exec(QStringLiteral(
+        "CREATE TABLE IF NOT EXISTS autocorpus_output_blocks("
+        "block_sha256 TEXT PRIMARY KEY,target_surface TEXT NOT NULL,correct_reading TEXT NOT NULL,"
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"));
+    if (!schemaOk) {
+        db.close();
+        fileLock.unlock();
+        QSqlDatabase::removeDatabase(connectionName);
+        return 0;
+    }
+
+    QVector<AutoCorpusEmission> accepted;
+    QSet<QString> acceptedHashes;
+    QHash<QString, int> batchAcceptedCounts;
+    for (AutoCorpusEmission candidate : candidates) {
+        candidate.correctReading = normalizedCorpusReading(candidate.correctReading);
+        if (candidate.block.isEmpty() || candidate.targetSurface.isEmpty()
+            || candidate.correctReading.isEmpty() || existing.contains(candidate.block))
+            continue;
+        const QString blockHash = QString::fromLatin1(
+            QCryptographicHash::hash(candidate.block.toUtf8(), QCryptographicHash::Sha256).toHex());
+        if (acceptedHashes.contains(blockHash)) continue;
+        QSqlQuery duplicate(db);
+        duplicate.prepare(QStringLiteral(
+            "SELECT 1 FROM autocorpus_output_blocks WHERE block_sha256=?"));
+        duplicate.addBindValue(blockHash);
+        if (duplicate.exec() && duplicate.next()) continue;
+
+        QSet<QString> knownReadings;
+        knownReadings.insert(candidate.correctReading);
+        QSqlQuery vocab(db);
+        vocab.prepare(QStringLiteral(
+            "SELECT readings FROM auto_collection_vocabulary WHERE surface=? AND enabled=1"));
+        vocab.addBindValue(candidate.targetSurface);
+        if (vocab.exec() && vocab.next()) {
+            const QStringList readings = vocab.value(0).toString().split(u'/', Qt::SkipEmptyParts);
+            for (const QString& reading : readings)
+                knownReadings.insert(normalizedCorpusReading(reading.trimmed()));
+        }
+        QSqlQuery learned(db);
+        learned.prepare(QStringLiteral(
+            "SELECT DISTINCT correct_reading FROM imports WHERE target_surface=? AND correct_reading<>''"));
+        learned.addBindValue(candidate.targetSurface);
+        if (learned.exec()) {
+            while (learned.next())
+                knownReadings.insert(normalizedCorpusReading(learned.value(0).toString()));
+        }
+        QHash<QString, int> counts;
+        for (const QString& reading : knownReadings) counts.insert(reading, 0);
+        QSqlQuery countQuery(db);
+        countQuery.prepare(QStringLiteral(
+            "SELECT correct_reading,output_count FROM autocorpus_output_counts WHERE target_surface=?"));
+        countQuery.addBindValue(candidate.targetSurface);
+        if (countQuery.exec()) {
+            while (countQuery.next())
+                counts[normalizedCorpusReading(countQuery.value(0).toString())] = countQuery.value(1).toInt();
+        }
+        for (auto it = counts.begin(); it != counts.end(); ++it) {
+            const QString key = candidate.targetSurface + QChar(0x001f) + it.key();
+            it.value() += batchAcceptedCounts.value(key, 0);
+        }
+        if (counts.size() > 1) {
+            int minimum = (std::numeric_limits<int>::max)();
+            for (int count : counts) minimum = qMin(minimum, count);
+            // A rare reading may genuinely occur only a few times.  Do not let
+            // that starve the common reading before it has enough examples to
+            // learn stable contexts.  After the common reading reaches the
+            // floor, keep it below roughly twice the least represented reading.
+            constexpr int stableReadingFloor = 20;
+            const int maximumAllowed = qMax(stableReadingFloor, minimum * 2 + 1);
+            if (counts.value(candidate.correctReading, 0) >= maximumAllowed) {
+                qInfo() << "[AutoCorpus/balance] skipped majority"
+                        << candidate.targetSurface << candidate.correctReading
+                        << counts.value(candidate.correctReading) << "minimum" << minimum;
+                continue;
+            }
+        }
+        acceptedHashes.insert(blockHash);
+        accepted.append(candidate);
+        const QString acceptedKey = candidate.targetSurface + QChar(0x001f) + candidate.correctReading;
+        batchAcceptedCounts[acceptedKey] += 1;
+    }
+    if (accepted.isEmpty()) {
+        db.close();
+        fileLock.unlock();
+        QSqlDatabase::removeDatabase(connectionName);
+        return 0;
+    }
+
+    QFile output(corpusPath);
+    if (!output.open(QIODevice::Append | QIODevice::Text)) {
+        qWarning() << "[AutoCorpus/confirmed] cannot open" << corpusPath << output.errorString();
+        db.close();
+        fileLock.unlock();
+        QSqlDatabase::removeDatabase(connectionName);
+        return 0;
+    }
+    if (!existing.isEmpty() && !existing.endsWith(u'\n')) output.write("\n");
+    db.transaction();
+    bool metadataOk = true;
+    for (const AutoCorpusEmission& candidate : accepted) {
+        output.write(candidate.block.toUtf8());
+        const QString blockHash = QString::fromLatin1(
+            QCryptographicHash::hash(candidate.block.toUtf8(), QCryptographicHash::Sha256).toHex());
+        QSqlQuery blockInsert(db);
+        blockInsert.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO autocorpus_output_blocks(block_sha256,target_surface,correct_reading) "
+            "VALUES(?,?,?)"));
+        blockInsert.addBindValue(blockHash);
+        blockInsert.addBindValue(candidate.targetSurface);
+        blockInsert.addBindValue(candidate.correctReading);
+        metadataOk = blockInsert.exec() && metadataOk;
+        QSqlQuery countUpdate(db);
+        countUpdate.prepare(QStringLiteral(
+            "INSERT INTO autocorpus_output_counts(target_surface,correct_reading,output_count,updated_at) "
+            "VALUES(?,?,1,CURRENT_TIMESTAMP) ON CONFLICT(target_surface,correct_reading) DO UPDATE SET "
+            "output_count=output_count+1,updated_at=CURRENT_TIMESTAMP"));
+        countUpdate.addBindValue(candidate.targetSurface);
+        countUpdate.addBindValue(candidate.correctReading);
+        metadataOk = countUpdate.exec() && metadataOk;
+    }
+    if (metadataOk) db.commit(); else db.rollback();
+    output.close();
+    db.close();
+    fileLock.unlock();
+    QSqlDatabase::removeDatabase(connectionName);
+    qInfo() << "[AutoCorpus/confirmed] appended" << accepted.size() << corpusPath;
+    return accepted.size();
+}
+
+QString autoCorpusBlockForReading(const QString& text, const QString& targetSurface,
+                                  const QString& correctReading, int nbest = 10)
+{
+    QString plainText = text;
+    plainText.remove(u' ');
+    plainText.remove(QChar(0x3000));
+    const auto candidates = runNBestAnalysis(plainText, nbest);
+    for (const auto& candidate : candidates) {
+        const QString block = confirmedAutoCorpusBlock(candidate, targetSurface, correctReading);
+        if (!block.isEmpty()) return block;
+    }
+    return {};
+}
+
+} // namespace
 
 #ifdef max
 #undef max
@@ -3936,13 +4287,15 @@ void TextCanvas::showAboutDialog()
 
 	// __DATE__ は "Mmm dd yyyy" 形式のコンパイル時定数。末尾4文字がビルド年。
 	static const QString buildYear = QString(__DATE__).right(4);
-	QString text = QString("qtMeCabon2\nバージョン: 2.0.0 Copyright (C) 2025-%1\n"
-                           "MeCab:          %2\n"
-                           "VoiceVox-core:  %3\n"
-                           "Juman++:        %4\n"
-                           "portaudio:      %5\n"
-                           "JMdict:         %6"
-                           ).arg(buildYear).arg(ver).arg(verVvox).arg(verJuman).arg(verPaud).arg(verJmdict);
+	QString text = QString("qtMeCabon2\nバージョン: %1 Copyright (C) 2025-%2\n"
+                           "Build:          %3\n"
+                           "MeCab:          %4\n"
+                           "VoiceVox-core:  %5\n"
+                           "Juman++:        %6\n"
+                           "portaudio:      %7\n"
+                           "JMdict:         %8"
+                           ).arg(APP_VERSION, buildYear, APP_BUILD_REVISION, ver,
+                                 verVvox, verJuman, verPaud, verJmdict);
 
     QMessageBox::about(nullptr, tr("qtMeCabon バージョン情報"), text);
 }
@@ -4703,6 +5056,80 @@ static QString computeCurrentPipelineReading(ContextReadingDb& ctxDb, Vocabulary
     return KanaConverter::hiraganaToKatakana(mecabReading);
 }
 
+// 確認済み文例との文脈距離を計算する。自動スキップを許可する語彙は判定器側で
+// 明示し、別読みの文例にも近い曖昧例は必ず確認画面へ残す。
+static MisreadContextDecision evaluatePendingContextSimilarity(QSqlDatabase& db,
+                                                                const QString& contextText,
+                                                                const QString& targetSurface,
+                                                                const QString& currentReading,
+                                                                const QVector<MisreadContextSample>& pendingReferences = {},
+                                                                MisreadContextSample* candidateOut = nullptr)
+{
+    const auto parsed = runNBestAnalysis(contextText, 1);
+    if (parsed.isEmpty()) {
+        MisreadContextDecision d; d.reason = QStringLiteral("N-best解析失敗"); return d;
+    }
+    const auto& c = parsed.first();
+    const MisreadContextSample candidate = MisreadContextEvaluator::fromTokens(
+        targetSurface, currentReading, c.surfaces, c.features);
+    if (candidateOut) *candidateOut = candidate;
+
+    QVector<MisreadContextSample> references;
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral(
+        "SELECT i.id,i.correct_reading,c.tokens_json FROM imports i "
+        "JOIN candidates c ON c.id=(SELECT c2.id FROM candidates c2 "
+        "WHERE c2.import_id=i.id AND c2.is_correct=1 ORDER BY c2.rank LIMIT 1) "
+        "WHERE i.target_surface=? AND i.correct_reading<>''"));
+    q.addBindValue(targetSurface);
+    if (q.exec()) {
+        while (q.next()) {
+            references.append(MisreadContextEvaluator::fromTokensJson(
+                targetSurface, q.value(1).toString(), q.value(2).toString(), q.value(0).toLongLong()));
+        }
+    }
+    references += pendingReferences;
+    return MisreadContextEvaluator::evaluate(candidate, references);
+}
+
+static QString serializePendingContextSample(const MisreadContextSample& sample)
+{
+    QJsonObject root;
+    root.insert(QStringLiteral("target"), sample.target);
+    root.insert(QStringLiteral("reading"), sample.reading);
+    root.insert(QStringLiteral("targetIndex"), sample.targetIndex);
+    QJsonArray tokens;
+    for (const MisreadContextToken& token : sample.tokens) {
+        QJsonObject item;
+        item.insert(QStringLiteral("surface"), token.surface);
+        item.insert(QStringLiteral("base"), token.base);
+        item.insert(QStringLiteral("posMajor"), token.posMajor);
+        item.insert(QStringLiteral("posSub"), token.posSub);
+        tokens.append(item);
+    }
+    root.insert(QStringLiteral("tokens"), tokens);
+    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+static MisreadContextSample deserializePendingContextSample(const QString& json)
+{
+    MisreadContextSample sample;
+    const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+    sample.target = root.value(QStringLiteral("target")).toString();
+    sample.reading = root.value(QStringLiteral("reading")).toString();
+    sample.targetIndex = root.value(QStringLiteral("targetIndex")).toInt(-1);
+    for (const QJsonValue& value : root.value(QStringLiteral("tokens")).toArray()) {
+        const QJsonObject item = value.toObject();
+        MisreadContextToken token;
+        token.surface = item.value(QStringLiteral("surface")).toString();
+        token.base = item.value(QStringLiteral("base")).toString();
+        token.posMajor = item.value(QStringLiteral("posMajor")).toString();
+        token.posSub = item.value(QStringLiteral("posSub")).toString();
+        sample.tokens.append(token);
+    }
+    return sample;
+}
+
 // 誤読レポート機能：Pause中にカーソル上下で選んだ文（＋直前の文）について、
 // infoウィンドウのログ（MeCab/Juman++/DB補正/VoiceVox/最終読み）をそのまま
 // テキストファイルに追記する。辞書やコードの不備調査用に、後でまとめてClaudeに渡す想定。
@@ -4730,17 +5157,37 @@ void TextCanvas::exportMisreadReport()
     // 古い未確認例からレビューする。Noなら従来どおり現在選択中の文を登録する。
     qlonglong pendingReviewId = 0;
     QString pendingTargetSurface;
+    bool pendingIsReference = false;
+    bool pendingIsReferenceOutlier = false;
+    bool pendingIsOtherOutlier = false;
+    int pendingReferenceSupport = 0;
+    double pendingDivergence = 100.0;
     PlaybackHistoryEntry reportPreviousEntry = playbackHistory.previousEntry();
     PlaybackHistoryEntry reportCurrentEntry = playbackHistory.current();
     PlaybackHistoryEntry reportNextEntry = playbackHistory.nextEntry();
+    const bool reopeningSameContext = reopenMisreadSameContext_;
+    if (reopeningSameContext) {
+        reportPreviousEntry.originalText = reopenMisreadPreviousText_;
+        reportCurrentEntry.originalText = reopenMisreadCurrentText_;
+        reportCurrentEntry.rawOriginalText = reopenMisreadCurrentText_;
+        reportNextEntry.originalText = reopenMisreadNextText_;
+        reportPreviousEntry.lineNumber = reopenMisreadPreviousText_.isEmpty() ? -1 : reopenMisreadLineNumber_ - 1;
+        reportCurrentEntry.lineNumber = reopenMisreadLineNumber_;
+        reportCurrentEntry.chunkId = reopenMisreadChunkId_;
+        reportNextEntry.lineNumber = reopenMisreadNextText_.isEmpty() ? -1 : reopenMisreadLineNumber_ + 1;
+        reopenMisreadSameContext_ = false;
+    }
     const bool hasCurrentReportEntry =
         reportCurrentEntry.isValid() && !reportCurrentEntry.originalText.isEmpty();
     QString pendingObservedReading;
     bool pendingQueueAvailable = false;
     int pendingCountAtOpen = 0;
     int heldCountAtOpen = 0;
+    int baselineOutlierCountAtOpen = 0;
+    int otherOutlierCountAtOpen = 0;
     bool reviewingHeld = pendingReviewHeldMode_;
     bool selectionLineFallback = false;
+    QVector<AutoCorpusEmission> autoConfirmedCorpusBlocks;
     {
         const QString dbPath = QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite"));
         const QString conn = QStringLiteral("pending_fifo_open_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
@@ -4748,32 +5195,124 @@ void TextCanvas::exportMisreadReport()
             QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
             db.setDatabaseName(dbPath);
             if (db.open()) {
+                QSqlQuery contextSchema(db);
+                contextSchema.exec(QStringLiteral(
+                    "CREATE TABLE IF NOT EXISTS pending_review_context_decisions ("
+                    "pending_review_id INTEGER PRIMARY KEY, target_surface TEXT NOT NULL, "
+                    "current_reading TEXT, nearest_import_id INTEGER, same_reading_distance REAL, "
+                    "other_reading_distance REAL, auto_skipped INTEGER NOT NULL DEFAULT 0, "
+                    "reason TEXT, calculated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"));
+                QSet<QString> contextDecisionColumns;
+                if (contextSchema.exec(QStringLiteral("PRAGMA table_info(pending_review_context_decisions)"))) {
+                    while (contextSchema.next()) contextDecisionColumns.insert(contextSchema.value(1).toString());
+                }
+                if (!contextDecisionColumns.contains(QStringLiteral("sample_json")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN sample_json TEXT"));
+                if (!contextDecisionColumns.contains(QStringLiteral("cache_signature")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN cache_signature TEXT"));
+                if (!contextDecisionColumns.contains(QStringLiteral("evaluation_version")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN evaluation_version INTEGER NOT NULL DEFAULT 0"));
+                if (!contextDecisionColumns.contains(QStringLiteral("baseline_outlier")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN baseline_outlier INTEGER NOT NULL DEFAULT 0"));
+                if (!contextDecisionColumns.contains(QStringLiteral("other_outlier")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN other_outlier INTEGER NOT NULL DEFAULT 0"));
+                if (!contextDecisionColumns.contains(QStringLiteral("outlier_score")))
+                    contextSchema.exec(QStringLiteral(
+                        "ALTER TABLE pending_review_context_decisions ADD COLUMN outlier_score REAL NOT NULL DEFAULT 0"));
+                contextSchema.exec(QStringLiteral(
+                    "CREATE TABLE IF NOT EXISTS pending_review_deferred_recalc ("
+                    "reference_pending_id INTEGER PRIMARY KEY, "
+                    "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"));
+                contextSchema.exec(QStringLiteral(
+                    "CREATE TABLE IF NOT EXISTS app_data_migrations ("
+                    "name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"));
+                QSqlQuery migrationCheck(db);
+                migrationCheck.prepare(QStringLiteral(
+                    "SELECT 1 FROM app_data_migrations WHERE name='clear_unverified_following_text_v1'"));
+                if (migrationCheck.exec() && !migrationCheck.next()) {
+                    db.transaction();
+                    QSqlQuery migration(db);
+                    bool migrationOk = migration.exec(QStringLiteral(
+                        "UPDATE pending_review SET following_text=NULL"));
+                    QSqlQuery importsTableCheck(db);
+                    const bool hasImportsTable = importsTableCheck.exec(QStringLiteral(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='imports'"))
+                        && importsTableCheck.next();
+                    if (migrationOk && hasImportsTable) {
+                        migrationOk = migration.exec(QStringLiteral(
+                            "UPDATE pending_review SET status='pending',reviewed_at=NULL "
+                            "WHERE EXISTS (SELECT 1 FROM imports i WHERE i.provenance='corrected_nbest' "
+                            "AND i.target_surface=pending_review.target_surface "
+                            "AND REPLACE(REPLACE(i.target_text,' ',''),'　','')="
+                            "REPLACE(REPLACE(pending_review.target_text,' ',''),'　',''))"));
+                        migrationOk = migrationOk && migration.exec(QStringLiteral(
+                            "DELETE FROM candidates WHERE import_id IN ("
+                            "SELECT id FROM imports WHERE provenance='corrected_nbest')"));
+                        migrationOk = migrationOk && migration.exec(QStringLiteral(
+                            "DELETE FROM imports WHERE provenance='corrected_nbest'"));
+                    }
+                    migrationOk = migrationOk &&
+                        migration.exec(QStringLiteral(
+                            "UPDATE pending_review SET status='pending',reviewed_at=NULL "
+                            "WHERE status='context_redundant'")) &&
+                        migration.exec(QStringLiteral("DELETE FROM pending_review_context_decisions")) &&
+                        migration.exec(QStringLiteral(
+                            "INSERT INTO app_data_migrations(name) VALUES('clear_unverified_following_text_v1')"));
+                    if (migrationOk) db.commit(); else db.rollback();
+                }
                 // 旧版の部分文字列判定で、単字（例: 力）が複合語（魔力など）
                 // の内部に一致して収集された行をFIFOから除外する。データは削除せず
                 // 状態を残すので、必要ならDB上で追跡できる。
                 QList<qlonglong> invalidTokenBoundaryIds;
+                QList<qlonglong> multipleTargetIds;
                 QSqlQuery boundaryQuery(db);
                 if (boundaryQuery.exec(QStringLiteral(
-                        "SELECT id,target_surface,target_text FROM pending_review WHERE status='pending'"))) {
+                        "SELECT id,target_surface,previous_text,target_text,following_text "
+                        "FROM pending_review p WHERE status='pending' AND NOT EXISTS ("
+                        "SELECT 1 FROM pending_review_context_decisions d "
+                        "WHERE d.pending_review_id=p.id AND d.sample_json IS NOT NULL "
+                        "AND d.sample_json<>'')"))) {
                     while (boundaryQuery.next()) {
                         const QString target = boundaryQuery.value(1).toString();
-                        const QStringList tokens = boundaryQuery.value(2).toString().split(u' ', Qt::SkipEmptyParts);
-                        bool found = false;
-                        for (int first = 0; first < tokens.size() && !found; ++first) {
-                            QString joined;
-                            for (int i = first; i < tokens.size(); ++i) {
-                                joined += tokens[i];
-                                if (joined == target) { found = true; break; }
-                                if (!target.startsWith(joined)) break;
+                        auto countTargetSpans = [&target](const QString& text) {
+                            const QStringList tokens = text.split(u' ', Qt::SkipEmptyParts);
+                            int count = 0;
+                            for (int first = 0; first < tokens.size(); ++first) {
+                                QString joined;
+                                for (int i = first; i < tokens.size(); ++i) {
+                                    joined += tokens[i];
+                                    if (joined == target) { ++count; break; }
+                                    if (!target.startsWith(joined)) break;
+                                }
                             }
-                        }
-                        if (!found) invalidTokenBoundaryIds.append(boundaryQuery.value(0).toLongLong());
+                            return count;
+                        };
+                        const int targetTextCount = countTargetSpans(boundaryQuery.value(3).toString());
+                        const int contextCount = countTargetSpans(boundaryQuery.value(2).toString())
+                            + targetTextCount
+                            + countTargetSpans(boundaryQuery.value(4).toString());
+                        const qlonglong id = boundaryQuery.value(0).toLongLong();
+                        if (targetTextCount == 0)
+                            invalidTokenBoundaryIds.append(id);
+                        else if (contextCount > 1)
+                            multipleTargetIds.append(id);
                     }
                 }
                 QSqlQuery invalidateQuery(db);
                 invalidateQuery.prepare(QStringLiteral(
                     "UPDATE pending_review SET status='invalid_token_boundary', reviewed_at=CURRENT_TIMESTAMP WHERE id=?"));
                 for (qlonglong id : invalidTokenBoundaryIds) {
+                    invalidateQuery.bindValue(0, id);
+                    invalidateQuery.exec();
+                }
+                invalidateQuery.prepare(QStringLiteral(
+                    "UPDATE pending_review SET status='invalid_multiple_target', reviewed_at=CURRENT_TIMESTAMP WHERE id=?"));
+                for (qlonglong id : multipleTargetIds) {
                     invalidateQuery.bindValue(0, id);
                     invalidateQuery.exec();
                 }
@@ -4812,23 +5351,258 @@ void TextCanvas::exportMisreadReport()
                 // 読み上げ前で再生履歴がない場合は、Ctrl+InsだけでFIFO最古を
                 // 直接開き、溜まった自動収集例を確認できるようにする。
                 // 現在分の登録後に連続確認で再入場した場合もFIFO最古を開く。
-                if (pendingReviewContinuous_ || !hasCurrentReportEntry) {
+                if ((pendingReviewContinuous_ && !reopeningSameContext) || !hasCurrentReportEntry) {
                     // 辞書/ContextReadingDb/VocabularyDbの更新により、収集当時の誤読が
                     // 既に再現しなくなった例（対応済み）を自動で読み飛ばす。
                     // ctxDb/vocabDbはスキャン中使い回し、SQLite接続とオンメモリキャッシュの
                     // 再構築コストを1回分に抑える。件数上限は無限ループ防止の安全策。
                     ContextReadingDb ctxDb(ProfileManager::contextReadingDbPath());
                     VocabularyDb vocabDb(ProfileManager::vocabDbPath());
-                    QApplication::setOverrideCursor(Qt::WaitCursor);
-                    const int kMaxAutoSkipScan = 3000;
-                    for (int scanCount = 0; scanCount < kMaxAutoSkipScan; ++scanCount) {
+                    constexpr int kContextEvaluationVersion = 7;
+                    QByteArray cacheFingerprint;
+                    const QStringList cacheFiles = {
+                        ProfileManager::contextReadingDbPath(),
+                        ProfileManager::vocabDbPath(),
+                        QDir(ProfileManager::instance().settings().mecab.systemDictionaryBuildFolder)
+                            .filePath(QStringLiteral("final/sys.dic"))
+                    };
+                    for (const QString& path : cacheFiles) {
+                        const QFileInfo info(path);
+                        cacheFingerprint += path.toUtf8();
+                        cacheFingerprint += '|';
+                        cacheFingerprint += QByteArray::number(info.size());
+                        cacheFingerprint += '|';
+                        cacheFingerprint += QByteArray::number(info.lastModified().toMSecsSinceEpoch());
+                        cacheFingerprint += ';';
+                    }
+                    const QString cacheSignature = QString::fromLatin1(
+                        QCryptographicHash::hash(cacheFingerprint, QCryptographicHash::Sha256).toHex());
+
+                    // A context result is only valid for the dictionary fingerprint and
+                    // evaluator version that produced it.  Merely ignoring an old cache row
+                    // leaves auto-resolved/context-redundant samples outside the pending FIFO,
+                    // so a recalculation would process only newly-added samples.  Restore those
+                    // derived states before selecting the candidates to recalculate.
+                    if (!pendingReviewContinuous_) {
+                        // Apply all baseline changes accumulated during the previous review
+                        // session in one batch.  Recalculating these dependencies after every
+                        // registration interrupted the operator with a progress dialog.
+                        db.transaction();
+                        QSqlQuery deferredRecalc(db);
+                        bool deferredOk = deferredRecalc.exec(QStringLiteral(
+                            "UPDATE pending_review SET status='pending',reviewed_at=NULL "
+                            "WHERE status='context_redundant' AND id IN ("
+                            "SELECT d.pending_review_id FROM pending_review_context_decisions d "
+                            "JOIN pending_review_deferred_recalc r "
+                            "ON d.nearest_import_id=-r.reference_pending_id "
+                            "WHERE d.auto_skipped=1)"));
+                        deferredOk = deferredOk && deferredRecalc.exec(QStringLiteral(
+                            "DELETE FROM pending_review_context_decisions WHERE EXISTS ("
+                            "SELECT 1 FROM pending_review_deferred_recalc r "
+                            "WHERE nearest_import_id=-r.reference_pending_id)"));
+                        deferredOk = deferredOk && deferredRecalc.exec(QStringLiteral(
+                            "DELETE FROM pending_review_deferred_recalc"));
+                        if (deferredOk) db.commit(); else db.rollback();
+
+                        QSqlQuery restoreStaleContextResults(db);
+                        restoreStaleContextResults.prepare(QStringLiteral(
+                            "UPDATE pending_review SET status='pending',reviewed_at=NULL "
+                            "WHERE status IN ('auto_resolved','context_redundant') AND ("
+                            "NOT EXISTS (SELECT 1 FROM pending_review_context_decisions d "
+                            "WHERE d.pending_review_id=pending_review.id) OR EXISTS ("
+                            "SELECT 1 FROM pending_review_context_decisions d "
+                            "WHERE d.pending_review_id=pending_review.id AND ("
+                            "d.cache_signature<>? OR d.cache_signature IS NULL OR d.evaluation_version<>?)))"));
+                        restoreStaleContextResults.addBindValue(cacheSignature);
+                        restoreStaleContextResults.addBindValue(kContextEvaluationVersion);
+                        restoreStaleContextResults.exec();
+                    }
+
+                    // Reopening the menu must also use the persisted organizer result when
+                    // every active row has a valid decision.  Previously only an already-open
+                    // continuous review used this path, so closing and reopening needlessly
+                    // walked the whole FIFO and rebuilt all outlier groups.
+                    bool persistentCacheComplete = false;
+                    if (!reviewingHeld) {
+                        QSqlQuery cacheReady(db);
+                        cacheReady.prepare(QStringLiteral(
+                            "SELECT NOT EXISTS("
+                            "SELECT 1 FROM pending_review p WHERE p.status='pending' AND NOT EXISTS("
+                            "SELECT 1 FROM pending_review_context_decisions d "
+                            "WHERE d.pending_review_id=p.id AND d.cache_signature=? "
+                            "AND d.evaluation_version=? AND d.sample_json IS NOT NULL "
+                            "AND d.sample_json<>''))"));
+                        cacheReady.addBindValue(cacheSignature);
+                        cacheReady.addBindValue(kContextEvaluationVersion);
+                        if (cacheReady.exec() && cacheReady.next())
+                            persistentCacheComplete = cacheReady.value(0).toInt() != 0;
+                    }
+                    // During one review session, newly collected rows are deliberately left
+                    // for the next normal open.  Outside a session, use the cache only when it
+                    // covers all pending rows.
+                    // Opening a normal misread report must not start the expensive
+                    // whole-pending-list organizer.  Reuse current cached decisions when
+                    // available, then fall back to the ordinary FIFO query below.
+                    constexpr bool kAutomaticMisreadOrganizerEnabled = false;
+                    const bool canUseContinuousCache = !kAutomaticMisreadOrganizerEnabled
+                        || pendingReviewContinuous_ || persistentCacheComplete;
+
+                    if (canUseContinuousCache) {
+                        // 初回整理で保存した優先度をそのまま使う。登録のたびに全件を
+                        // 再走査すると、計算済みでもダイアログとプログレスが再生成される。
+                        QString fastSkippedClause;
+                        if (!skippedPendingReviewIds_.isEmpty()) {
+                            QStringList ids;
+                            for (qlonglong id : skippedPendingReviewIds_)
+                                ids.append(QString::number(id));
+                            fastSkippedClause = QStringLiteral(" AND p.id NOT IN (%1)").arg(ids.join(u','));
+                        }
+                        QSqlQuery nextQuery(db);
+                        nextQuery.prepare(QStringLiteral(
+                            "SELECT p.id,p.target_surface,p.previous_text,p.target_text,p.following_text,"
+                            "p.observed_reading,p.line_number,p.chunk_id,d.same_reading_distance,"
+                            "CASE WHEN d.reason LIKE 'first reference;%' THEN 1 ELSE 0 END,"
+                            "(SELECT CASE WHEN COUNT(*)>0 THEN COUNT(*)-1 ELSE 0 END FROM pending_review_context_decisions d2 "
+                            "WHERE d2.target_surface=d.target_surface AND d2.current_reading=d.current_reading),"
+                            "d.baseline_outlier,d.other_outlier "
+                            "FROM pending_review p "
+                            "JOIN pending_review_context_decisions d ON d.pending_review_id=p.id "
+                            "AND d.sample_json IS NOT NULL AND d.sample_json<>'' "
+                            "AND d.cache_signature=? AND d.evaluation_version=? "
+                            "WHERE p.status=?%1 "
+                            "ORDER BY CASE WHEN d.baseline_outlier=1 THEN 0 WHEN d.other_outlier=1 THEN 1 ELSE 2 END, "
+                            "COALESCE(d.outlier_score,0.0) DESC,COALESCE(d.same_reading_distance,100.0) DESC,p.id ASC LIMIT 1").arg(fastSkippedClause));
+                        nextQuery.addBindValue(cacheSignature);
+                        nextQuery.addBindValue(kContextEvaluationVersion);
+                        nextQuery.addBindValue(reviewingHeld ? QStringLiteral("held_ai") : QStringLiteral("pending"));
+                        if (nextQuery.exec() && nextQuery.next()) {
+                            pendingReviewId = nextQuery.value(0).toLongLong();
+                            pendingTargetSurface = nextQuery.value(1).toString();
+                            reportPreviousEntry.originalText = nextQuery.value(2).toString();
+                            reportCurrentEntry.originalText = nextQuery.value(3).toString();
+                            reportNextEntry.originalText = nextQuery.value(4).toString();
+                            pendingObservedReading = nextQuery.value(5).toString();
+                            const int lineNumber = nextQuery.value(6).toInt();
+                            reportPreviousEntry.lineNumber = reportPreviousEntry.originalText.isEmpty() ? -1 : lineNumber - 1;
+                            reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
+                            reportCurrentEntry.lineNumber = lineNumber;
+                            reportCurrentEntry.chunkId = nextQuery.value(7).toUInt();
+                            reportCurrentEntry.mecabKana = pendingObservedReading;
+                            reportNextEntry.lineNumber = reportNextEntry.originalText.isEmpty() ? -1 : lineNumber + 1;
+                            pendingDivergence = nextQuery.value(8).isNull() ? 100.0 : nextQuery.value(8).toDouble();
+                            pendingIsReference = nextQuery.value(9).toInt() != 0;
+                            pendingReferenceSupport = nextQuery.value(10).toInt();
+                            pendingIsReferenceOutlier = nextQuery.value(11).toInt() != 0;
+                            pendingIsOtherOutlier = nextQuery.value(12).toInt() != 0;
+                        }
+                        // A review can outlive the organizer snapshot (for example, samples
+                        // collected while the dialog is open or a cache invalidation caused by
+                        // a dictionary update).  In that case pending rows still exist, but the
+                        // decision join above returns no row.  Do not fall through to playback
+                        // history and report the misleading "no playback history" message.
+                        // Continue in plain FIFO order; the next normal open will organize and
+                        // prioritize these unevaluated rows in one batch.
+                        if (pendingReviewId == 0) {
+                            QSqlQuery uncachedNextQuery(db);
+                            uncachedNextQuery.prepare(QStringLiteral(
+                                "SELECT id,target_surface,previous_text,target_text,following_text,"
+                                "observed_reading,line_number,chunk_id "
+                                "FROM pending_review WHERE status=?%1 ORDER BY id ASC LIMIT 1")
+                                    .arg(fastSkippedClause));
+                            uncachedNextQuery.addBindValue(
+                                reviewingHeld ? QStringLiteral("held_ai") : QStringLiteral("pending"));
+                            if (uncachedNextQuery.exec() && uncachedNextQuery.next()) {
+                                pendingReviewId = uncachedNextQuery.value(0).toLongLong();
+                                pendingTargetSurface = uncachedNextQuery.value(1).toString();
+                                reportPreviousEntry.originalText = uncachedNextQuery.value(2).toString();
+                                reportCurrentEntry.originalText = uncachedNextQuery.value(3).toString();
+                                reportNextEntry.originalText = uncachedNextQuery.value(4).toString();
+                                pendingObservedReading = uncachedNextQuery.value(5).toString();
+                                const int lineNumber = uncachedNextQuery.value(6).toInt();
+                                reportPreviousEntry.lineNumber = reportPreviousEntry.originalText.isEmpty() ? -1 : lineNumber - 1;
+                                reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
+                                reportCurrentEntry.lineNumber = lineNumber;
+                                reportCurrentEntry.chunkId = uncachedNextQuery.value(7).toUInt();
+                                reportCurrentEntry.mecabKana = pendingObservedReading;
+                                reportNextEntry.lineNumber = reportNextEntry.originalText.isEmpty() ? -1 : lineNumber + 1;
+                            }
+                        }
+                    } else {
+                    QList<qlonglong> pendingCandidateIds;
+                    QSqlQuery candidateIdsQuery(db);
+                    const QString reviewStatus = reviewingHeld
+                        ? QStringLiteral("held_ai") : QStringLiteral("pending");
+                    if (candidateIdsQuery.exec(QStringLiteral(
+                            "SELECT id FROM pending_review WHERE status='%1'%2 ORDER BY id ASC")
+                                .arg(reviewStatus, skippedClause))) {
+                        while (candidateIdsQuery.next())
+                            pendingCandidateIds.append(candidateIdsQuery.value(0).toLongLong());
+                    }
+                    QHash<QString, QVector<MisreadContextSample>> pendingReferences;
+                    QHash<QString, QVector<MisreadContextSample>> allPendingSamples;
+                    QHash<QString, qlonglong> firstReferenceIds;
+                    QHash<qlonglong, QString> referenceSurfaces;
+                    QHash<qlonglong, QString> referenceReadings;
+                    QHash<qlonglong, double> referenceDivergences;
+                    QHash<qlonglong, int> referenceSupportCounts;
+                    double selectedDivergence = -1.0;
+                    int processedCount = 0;
+                    int autoResolvedCount = 0;
+                    int autoSkippedCount = 0;
+                    int reviewCandidateCount = 0;
+                    int cachedCount = 0;
+                    int calculationProgressCount = 0;
+                    int lastReportedCalculationCount = -1;
+                    InfoWindow* progressInfoWindow = mainWindow() ? mainWindow()->getInfoWindow() : nullptr;
+                    const int totalCandidateCount = pendingCandidateIds.size();
+                    int validCacheCount = 0;
+                    QSqlQuery validCacheQuery(db);
+                    validCacheQuery.prepare(QStringLiteral(
+                        "SELECT COUNT(*) FROM pending_review p "
+                        "JOIN pending_review_context_decisions d ON d.pending_review_id=p.id "
+                        "WHERE p.status=? AND d.cache_signature=? AND d.evaluation_version=? "
+                        "AND d.sample_json IS NOT NULL AND d.sample_json<>''"));
+                    validCacheQuery.addBindValue(reviewStatus);
+                    validCacheQuery.addBindValue(cacheSignature);
+                    validCacheQuery.addBindValue(kContextEvaluationVersion);
+                    if (validCacheQuery.exec() && validCacheQuery.next())
+                        validCacheCount = validCacheQuery.value(0).toInt();
+                    const int uncachedCandidateCount = qMax(0, totalCandidateCount - validCacheCount);
+                    QProgressDialog progressDialog(
+                        tr("誤読候補の乖離度を整理しています…"), tr("中止"),
+                        0, uncachedCandidateCount, this);
+                    progressDialog.setWindowTitle(tr("誤読整理"));
+                    progressDialog.setWindowModality(Qt::WindowModal);
+                    progressDialog.setMinimumDuration(uncachedCandidateCount > 0 ? 0 : 24 * 60 * 60 * 1000);
+                    progressDialog.setAutoClose(false);
+                    progressDialog.setAutoReset(false);
+                    bool cancelRequested = false;
+                    auto reportProgress = [&](bool force = false) {
+                        if (uncachedCandidateCount == 0) return;
+                        if (!force && (calculationProgressCount == lastReportedCalculationCount
+                                || calculationProgressCount % 10 != 0)) return;
+                        lastReportedCalculationCount = calculationProgressCount;
+                        const QString progress = tr("誤読整理: %1 / %2（キャッシュ %3、自動解決 %4、重複スキップ %5、確認候補 %6）")
+                            .arg(processedCount).arg(totalCandidateCount).arg(cachedCount)
+                            .arg(autoResolvedCount).arg(autoSkippedCount).arg(reviewCandidateCount);
+                        if (progressInfoWindow) progressInfoWindow->appendText(progress);
+                        qInfo().noquote() << progress;
+                        progressDialog.setValue(calculationProgressCount);
+                        progressDialog.setLabelText(progress);
+                        QApplication::processEvents(QEventLoop::AllEvents);
+                        cancelRequested = progressDialog.wasCanceled();
+                    };
+                    reportProgress(true);
+                    for (qlonglong queuedId : pendingCandidateIds) {
+                        if (cancelRequested) break;
+                        ++processedCount;
                         QSqlQuery q(db);
-                        const QString reviewStatus = reviewingHeld
-                            ? QStringLiteral("held_ai") : QStringLiteral("pending");
-                        if (!q.exec(QStringLiteral(
+                        q.prepare(QStringLiteral(
                             "SELECT id,target_surface,previous_text,target_text,following_text,observed_reading,line_number,chunk_id "
-                            "FROM pending_review WHERE status='%1'%2 ORDER BY id ASC LIMIT 1")
-                                .arg(reviewStatus, skippedClause)) || !q.next()) {
+                            "FROM pending_review WHERE id=? AND status=?"));
+                        q.addBindValue(queuedId);
+                        q.addBindValue(reviewStatus);
+                        if (!q.exec() || !q.next()) {
                             break; // キューが空
                         }
                         const qlonglong candId = q.value(0).toLongLong();
@@ -4839,18 +5613,65 @@ void TextCanvas::exportMisreadReport()
                         const QString candObservedReading = q.value(5).toString();
                         const int candLineNumber = q.value(6).toInt();
                         const uint candChunkId = q.value(7).toUInt();
+                        MisreadContextSample pendingSample;
+                        double candidateDivergence = 100.0; // 基準なし・解析不能は優先確認
+                        qlonglong nearestReferenceId = 0;
+                        bool cachedDecision = false;
+                        QString currentReading;
+                        if (!reviewingHeld) {
+                            QSqlQuery cacheQuery(db);
+                            cacheQuery.prepare(QStringLiteral(
+                                "SELECT current_reading,nearest_import_id,same_reading_distance,sample_json "
+                                "FROM pending_review_context_decisions WHERE pending_review_id=? "
+                                "AND cache_signature=? AND evaluation_version=? AND sample_json<>''"));
+                            cacheQuery.addBindValue(candId);
+                            cacheQuery.addBindValue(cacheSignature);
+                            cacheQuery.addBindValue(kContextEvaluationVersion);
+                            if (cacheQuery.exec() && cacheQuery.next()) {
+                                currentReading = cacheQuery.value(0).toString();
+                                nearestReferenceId = cacheQuery.value(1).toLongLong();
+                                candidateDivergence = cacheQuery.value(2).toDouble();
+                                pendingSample = deserializePendingContextSample(cacheQuery.value(3).toString());
+                                // An unusable context sample is still a completed evaluation.
+                                // It remains a human-review candidate, but must not be parsed
+                                // again every time the report menu is opened.
+                                cachedDecision = true;
+                                ++cachedCount;
+                            }
+                        }
+                        if (!reviewingHeld && !cachedDecision)
+                            ++calculationProgressCount;
 
                         bool autoResolved = false;
-                        if (!candObservedReading.isEmpty()) {
+                        if (!cachedDecision && !candObservedReading.isEmpty()) {
                             QStringList ctxTokens;
                             ctxTokens << candPrevText.split(u' ', Qt::SkipEmptyParts)
                                       << candCurText.split(u' ', Qt::SkipEmptyParts)
                                       << candNextText.split(u' ', Qt::SkipEmptyParts);
                             const QString contextText = ctxTokens.join(QString());
-                            const QString currentReading = computeCurrentPipelineReading(
+                            currentReading = computeCurrentPipelineReading(
                                 ctxDb, vocabDb, contextText, candTargetSurface);
                             if (!currentReading.isEmpty() && currentReading != candObservedReading)
                                 autoResolved = true;
+                        }
+
+                        if (!reviewingHeld && !cachedDecision && currentReading.isEmpty()) {
+                            QSqlQuery rememberUnresolved(db);
+                            rememberUnresolved.prepare(QStringLiteral(
+                                "INSERT OR REPLACE INTO pending_review_context_decisions("
+                                "pending_review_id,target_surface,current_reading,nearest_import_id,"
+                                "same_reading_distance,other_reading_distance,auto_skipped,reason,calculated_at,"
+                                "sample_json,cache_signature,evaluation_version,baseline_outlier,other_outlier,outlier_score) "
+                                "VALUES(?,?,?,0,100.0,100.0,0,?,CURRENT_TIMESTAMP,?,?,?,0,0,0)"));
+                            rememberUnresolved.addBindValue(candId);
+                            rememberUnresolved.addBindValue(candTargetSurface);
+                            rememberUnresolved.addBindValue(QString());
+                            rememberUnresolved.addBindValue(QStringLiteral(
+                                "current pipeline reading unavailable; human review required"));
+                            rememberUnresolved.addBindValue(serializePendingContextSample(pendingSample));
+                            rememberUnresolved.addBindValue(cacheSignature);
+                            rememberUnresolved.addBindValue(kContextEvaluationVersion);
+                            rememberUnresolved.exec();
                         }
 
                         if (autoResolved && !reviewingHeld) {
@@ -4859,24 +5680,329 @@ void TextCanvas::exportMisreadReport()
                                 "UPDATE pending_review SET status='auto_resolved', reviewed_at=CURRENT_TIMESTAMP WHERE id=?"));
                             resolveQuery.bindValue(0, candId);
                             resolveQuery.exec();
+                            const QString corpusBlock = autoCorpusBlockForReading(
+                                candCurText, candTargetSurface, currentReading);
+                            if (!corpusBlock.isEmpty())
+                                autoConfirmedCorpusBlocks.append(
+                                    {candTargetSurface, currentReading, corpusBlock});
+                            ++autoResolvedCount;
+                            reportProgress();
                             continue; // 次の候補へ
                         }
 
-                        pendingReviewId = candId;
-                        pendingTargetSurface = candTargetSurface;
-                        reportPreviousEntry.originalText = candPrevText;
-                        reportPreviousEntry.lineNumber = candPrevText.isEmpty() ? -1 : candLineNumber - 1;
-                        reportCurrentEntry.originalText = candCurText;
-                        reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
-                        reportCurrentEntry.lineNumber = candLineNumber;
-                        reportCurrentEntry.chunkId = candChunkId;
-                        pendingObservedReading = candObservedReading;
-                        reportCurrentEntry.mecabKana = pendingObservedReading;
-                        reportNextEntry.originalText = candNextText;
-                        reportNextEntry.lineNumber = candNextText.isEmpty() ? -1 : candLineNumber + 1;
-                        break;
+                        // 同じ表記でも読みが異なれば別の基準群にする。
+                        // 例: 色/イロ と 色/ショクは、それぞれ初出1文を基準に持つ。
+                        const QString referenceGroupKey = candTargetSurface + QChar(0x001f) + currentReading;
+                        const bool isFirstForSurface = !pendingReferences.contains(referenceGroupKey);
+
+                        // 語彙の初出は基準文として残す。同じ語彙の後続例だけを、
+                        // 基準文と十分近く、かつ別読みから離れている場合に自動スキップする。
+                        if (!cachedDecision && !reviewingHeld && !currentReading.isEmpty()) {
+                            QStringList similarityTokens;
+                            similarityTokens << candPrevText.split(u' ', Qt::SkipEmptyParts)
+                                             << candCurText.split(u' ', Qt::SkipEmptyParts)
+                                             << candNextText.split(u' ', Qt::SkipEmptyParts);
+                            const MisreadContextDecision contextDecision = evaluatePendingContextSimilarity(
+                                db, similarityTokens.join(QString()), candTargetSurface, currentReading,
+                                pendingReferences.value(referenceGroupKey), &pendingSample);
+                            candidateDivergence = isFirstForSurface ? 0.0 : contextDecision.sameReadingDistance;
+                            nearestReferenceId = isFirstForSurface ? 0 : contextDecision.nearestImportId;
+                            const bool allowAutoSkip = !isFirstForSurface && contextDecision.allowAutoSkip;
+                            QSqlQuery audit(db);
+                            audit.prepare(QStringLiteral(
+                                "INSERT OR REPLACE INTO pending_review_context_decisions("
+                                "pending_review_id,target_surface,current_reading,nearest_import_id,"
+                                "same_reading_distance,other_reading_distance,auto_skipped,reason,calculated_at,"
+                                "sample_json,cache_signature,evaluation_version) "
+                                "VALUES(?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP,?,?,?)"));
+                            audit.addBindValue(candId);
+                            audit.addBindValue(candTargetSurface);
+                            audit.addBindValue(currentReading);
+                            audit.addBindValue(nearestReferenceId);
+                            audit.addBindValue(candidateDivergence);
+                            audit.addBindValue(contextDecision.otherReadingDistance);
+                            audit.addBindValue(allowAutoSkip ? 1 : 0);
+                            audit.addBindValue(isFirstForSurface
+                                ? QStringLiteral("first reference; ") + contextDecision.reason
+                                : contextDecision.reason);
+                            audit.addBindValue(serializePendingContextSample(pendingSample));
+                            audit.addBindValue(cacheSignature);
+                            audit.addBindValue(kContextEvaluationVersion);
+                            audit.exec();
+                            if (allowAutoSkip) {
+                                QSqlQuery skipQuery(db);
+                                skipQuery.prepare(QStringLiteral(
+                                    "UPDATE pending_review SET status='context_redundant', reviewed_at=CURRENT_TIMESTAMP WHERE id=?"));
+                                skipQuery.bindValue(0, candId);
+                                skipQuery.exec();
+                                ++autoSkippedCount;
+                                reportProgress();
+                                continue;
+                            }
+                        }
+
+                        if (nearestReferenceId < 0 && candidateDivergence < 30.0)
+                            ++referenceSupportCounts[-nearestReferenceId];
+
+                        if (!reviewingHeld && pendingSample.targetIndex >= 0 && !pendingSample.reading.isEmpty()) {
+                            MisreadContextSample groupedSample = pendingSample;
+                            groupedSample.importId = -candId;
+                            allPendingSamples[referenceGroupKey]
+                                .append(groupedSample);
+                        }
+
+                        if (!reviewingHeld && isFirstForSurface
+                                && pendingSample.targetIndex >= 0 && !pendingSample.reading.isEmpty()) {
+                            // 未確認例から基準にするのは語彙ごとの初出1文だけ。
+                            // 後続文を追加すると、比較対象が連鎖して基準が増殖してしまう。
+                            // 負数で、確認済み imports のIDと暫定基準の pending IDを区別する。
+                            pendingSample.importId = -candId;
+                            pendingReferences[referenceGroupKey].append(pendingSample);
+                            referenceSurfaces.insert(candId, candTargetSurface);
+                            referenceReadings.insert(candId, pendingSample.reading);
+                            referenceDivergences.insert(candId, candidateDivergence);
+                            firstReferenceIds.insert(referenceGroupKey, candId);
+                        } else if (!reviewingHeld && isFirstForSurface) {
+                            pendingReferences.insert(referenceGroupKey, {});
+                        }
+
+                        if (pendingReviewId == 0 || (!reviewingHeld && candidateDivergence > selectedDivergence)) {
+                            pendingReviewId = candId;
+                            selectedDivergence = candidateDivergence;
+                            pendingDivergence = candidateDivergence;
+                            pendingTargetSurface = candTargetSurface;
+                            reportPreviousEntry.originalText = candPrevText;
+                            reportPreviousEntry.lineNumber = candPrevText.isEmpty() ? -1 : candLineNumber - 1;
+                            reportCurrentEntry.originalText = candCurText;
+                            reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
+                            reportCurrentEntry.lineNumber = candLineNumber;
+                            reportCurrentEntry.chunkId = candChunkId;
+                            pendingObservedReading = candObservedReading;
+                            reportCurrentEntry.mecabKana = pendingObservedReading;
+                            reportNextEntry.originalText = candNextText;
+                            reportNextEntry.lineNumber = candNextText.isEmpty() ? -1 : candLineNumber + 1;
+                            if (reviewingHeld) break;
+                        }
+                        ++reviewCandidateCount;
+                        reportProgress();
                     }
-                    QApplication::restoreOverrideCursor();
+
+                    // 初出基準だけが孤立し、同じ推定読みの別クラスタに近似例が複数集まる場合、
+                    // 基準の読み違いが後続へ広く影響するため、通常の高乖離候補より先に確認する。
+                    qlonglong outlierReferenceId = 0;
+                    double outlierPriority = -1.0;
+                    int outlierSupport = 0;
+                    QSqlQuery resetOutlierFlags(db);
+                    resetOutlierFlags.exec(QStringLiteral(
+                        "UPDATE pending_review_context_decisions SET baseline_outlier=0 "
+                        "WHERE pending_review_id IN (SELECT id FROM pending_review WHERE status='pending')"));
+                    for (auto firstIt = firstReferenceIds.cbegin(); firstIt != firstReferenceIds.cend(); ++firstIt) {
+                        const qlonglong firstId = firstIt.value();
+                        const auto samples = allPendingSamples.value(firstIt.key());
+                        if (samples.size() < 2) continue;
+                        int baselineIndex = -1;
+                        for (int i = 0; i < samples.size(); ++i) {
+                            if (samples[i].importId == -firstId) { baselineIndex = i; break; }
+                        }
+                        if (baselineIndex < 0) continue;
+
+                        double baselineSum = 0.0;
+                        for (int i = 0; i < samples.size(); ++i) {
+                            if (i != baselineIndex)
+                                baselineSum += MisreadContextEvaluator::contextDistance(
+                                    samples[baselineIndex], samples[i]);
+                        }
+                        const double baselineMean = baselineSum / (samples.size() - 1);
+                        referenceSupportCounts[firstId] = samples.size() - 1;
+                        // A baseline's distance to itself is always zero and is not useful
+                        // to the reviewer.  Store its mean distance from all other samples
+                        // of the same surface/reading instead.
+                        QSqlQuery storeBaselineMean(db);
+                        storeBaselineMean.prepare(QStringLiteral(
+                            "UPDATE pending_review_context_decisions "
+                            "SET same_reading_distance=? WHERE pending_review_id=?"));
+                        storeBaselineMean.addBindValue(baselineMean);
+                        storeBaselineMean.addBindValue(firstId);
+                        storeBaselineMean.exec();
+                        referenceDivergences.insert(firstId, baselineMean);
+
+                        // Two samples provide a useful displayed mean, but not enough peers
+                        // to decide statistically that the baseline itself is an outlier.
+                        if (samples.size() < 3) continue;
+
+                        QVector<double> peerDistances;
+                        for (int i = 0; i < samples.size(); ++i) {
+                            if (i == baselineIndex) continue;
+                            for (int j = i + 1; j < samples.size(); ++j) {
+                                if (j == baselineIndex) continue;
+                                peerDistances.append(
+                                    MisreadContextEvaluator::contextDistance(samples[i], samples[j]));
+                            }
+                        }
+                        if (peerDistances.isEmpty()) continue;
+                        double peerMean = 0.0;
+                        for (double d : peerDistances) peerMean += d;
+                        peerMean /= peerDistances.size();
+                        double variance = 0.0;
+                        for (double d : peerDistances) variance += (d - peerMean) * (d - peerMean);
+                        variance /= peerDistances.size();
+                        const double deviation = std::sqrt(variance);
+                        const double excess = baselineMean - peerMean;
+                        const double threshold = qMax(15.0, deviation * 1.5);
+                        if (excess < threshold) continue;
+                        QSqlQuery markOutlierFlag(db);
+                        markOutlierFlag.prepare(QStringLiteral(
+                            "UPDATE pending_review_context_decisions SET baseline_outlier=1 "
+                            "WHERE pending_review_id=?"));
+                        markOutlierFlag.addBindValue(firstId);
+                        markOutlierFlag.exec();
+                        const double zScore = excess / qMax(5.0, deviation);
+                        const double priority = 1000.0 + zScore * 100.0 + samples.size();
+                        if (priority > outlierPriority) {
+                            outlierPriority = priority;
+                            outlierReferenceId = firstId;
+                            outlierSupport = samples.size() - 1;
+                        }
+                    }
+
+                    // A non-baseline sample is an outlier only when another reading is
+                    // materially closer.  Its distance within the same-reading group is
+                    // normalized with median/MAD so that ordinary high-distance contexts do
+                    // not make every dependent sample an "other outlier".
+                    QSqlQuery resetOtherOutlierFlags(db);
+                    resetOtherOutlierFlags.exec(QStringLiteral(
+                        "UPDATE pending_review_context_decisions SET other_outlier=0,outlier_score=0 "
+                        "WHERE pending_review_id IN (SELECT id FROM pending_review WHERE status='pending')"));
+                    struct OtherOutlierRow {
+                        qlonglong id = 0;
+                        double sameDistance = 100.0;
+                        double otherDistance = 100.0;
+                    };
+                    QHash<QString, QVector<OtherOutlierRow>> otherOutlierGroups;
+                    QSqlQuery otherOutlierSource(db);
+                    if (otherOutlierSource.exec(QStringLiteral(
+                            "SELECT d.pending_review_id,d.target_surface,d.current_reading,"
+                            "d.same_reading_distance,d.other_reading_distance "
+                            "FROM pending_review_context_decisions d JOIN pending_review p "
+                            "ON p.id=d.pending_review_id WHERE p.status='pending' "
+                            "AND d.nearest_import_id<>0 AND d.baseline_outlier=0"))) {
+                        while (otherOutlierSource.next()) {
+                            const QString key = otherOutlierSource.value(1).toString()
+                                + QChar(0x001f) + otherOutlierSource.value(2).toString();
+                            OtherOutlierRow row;
+                            row.id = otherOutlierSource.value(0).toLongLong();
+                            row.sameDistance = otherOutlierSource.value(3).toDouble();
+                            row.otherDistance = otherOutlierSource.value(4).isNull()
+                                ? 100.0 : otherOutlierSource.value(4).toDouble();
+                            otherOutlierGroups[key].append(row);
+                        }
+                    }
+                    auto medianOf = [](QVector<double> values) {
+                        if (values.isEmpty()) return 0.0;
+                        std::sort(values.begin(), values.end());
+                        const int middle = values.size() / 2;
+                        return (values.size() & 1) ? values[middle]
+                            : (values[middle - 1] + values[middle]) / 2.0;
+                    };
+                    for (auto groupIt = otherOutlierGroups.cbegin();
+                         groupIt != otherOutlierGroups.cend(); ++groupIt) {
+                        QVector<double> distances;
+                        distances.reserve(groupIt.value().size());
+                        for (const OtherOutlierRow& row : groupIt.value())
+                            distances.append(row.sameDistance);
+                        const double median = medianOf(distances);
+                        QVector<double> deviations;
+                        deviations.reserve(distances.size());
+                        for (double distance : distances)
+                            deviations.append(std::abs(distance - median));
+                        const double robustScale = qMax(5.0, 1.4826 * medianOf(deviations));
+                        for (const OtherOutlierRow& row : groupIt.value()) {
+                            if (row.otherDistance >= 99.999) continue; // no usable alternate-reading cluster
+                            const double margin = row.sameDistance - row.otherDistance;
+                            const double robustZ = (row.sameDistance - median) / robustScale;
+                            const double score = margin + 5.0 * qMax(0.0, robustZ);
+                            if (margin < 10.0 || score < 18.0) continue;
+                            QSqlQuery markOtherOutlier(db);
+                            markOtherOutlier.prepare(QStringLiteral(
+                                "UPDATE pending_review_context_decisions "
+                                "SET other_outlier=1,outlier_score=? WHERE pending_review_id=?"));
+                            markOtherOutlier.addBindValue(score);
+                            markOtherOutlier.addBindValue(row.id);
+                            markOtherOutlier.exec();
+                        }
+                    }
+                    if (!reviewingHeld && outlierReferenceId > 0) {
+                        QSqlQuery outlierQuery(db);
+                        outlierQuery.prepare(QStringLiteral(
+                            "SELECT id,target_surface,previous_text,target_text,following_text,observed_reading,line_number,chunk_id "
+                            "FROM pending_review WHERE id=? AND status='pending'"));
+                        outlierQuery.addBindValue(outlierReferenceId);
+                        if (outlierQuery.exec() && outlierQuery.next()) {
+                            pendingReviewId = outlierQuery.value(0).toLongLong();
+                            pendingIsReferenceOutlier = true;
+                            pendingDivergence = referenceDivergences.value(outlierReferenceId, 100.0);
+                            pendingTargetSurface = outlierQuery.value(1).toString();
+                            reportPreviousEntry.originalText = outlierQuery.value(2).toString();
+                            reportCurrentEntry.originalText = outlierQuery.value(3).toString();
+                            reportNextEntry.originalText = outlierQuery.value(4).toString();
+                            pendingObservedReading = outlierQuery.value(5).toString();
+                            const int lineNumber = outlierQuery.value(6).toInt();
+                            reportPreviousEntry.lineNumber = reportPreviousEntry.originalText.isEmpty() ? -1 : lineNumber - 1;
+                            reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
+                            reportCurrentEntry.lineNumber = lineNumber;
+                            reportCurrentEntry.chunkId = outlierQuery.value(7).toUInt();
+                            reportCurrentEntry.mecabKana = pendingObservedReading;
+                            reportNextEntry.lineNumber = reportNextEntry.originalText.isEmpty() ? -1 : lineNumber + 1;
+                            QSqlQuery markOutlier(db);
+                            markOutlier.prepare(QStringLiteral(
+                                "UPDATE pending_review_context_decisions "
+                                "SET baseline_outlier=1,reason=COALESCE(reason,'')||? WHERE pending_review_id=?"));
+                            markOutlier.addBindValue(QStringLiteral("; baseline outlier support=%1").arg(outlierSupport));
+                            markOutlier.addBindValue(outlierReferenceId);
+                            markOutlier.exec();
+                        }
+                    }
+                    if (!reviewingHeld && outlierReferenceId == 0) {
+                        QSqlQuery otherOutlierQuery(db);
+                        otherOutlierQuery.prepare(QStringLiteral(
+                            "SELECT p.id,p.target_surface,p.previous_text,p.target_text,p.following_text,"
+                            "p.observed_reading,p.line_number,p.chunk_id,d.same_reading_distance "
+                            "FROM pending_review p JOIN pending_review_context_decisions d "
+                            "ON d.pending_review_id=p.id WHERE p.status='pending' AND d.other_outlier=1 "
+                            "ORDER BY d.outlier_score DESC,p.id ASC LIMIT 1"));
+                        if (otherOutlierQuery.exec() && otherOutlierQuery.next()) {
+                            pendingReviewId = otherOutlierQuery.value(0).toLongLong();
+                            pendingIsOtherOutlier = true;
+                            pendingDivergence = otherOutlierQuery.value(8).toDouble();
+                            pendingTargetSurface = otherOutlierQuery.value(1).toString();
+                            reportPreviousEntry.originalText = otherOutlierQuery.value(2).toString();
+                            reportCurrentEntry.originalText = otherOutlierQuery.value(3).toString();
+                            reportNextEntry.originalText = otherOutlierQuery.value(4).toString();
+                            pendingObservedReading = otherOutlierQuery.value(5).toString();
+                            const int lineNumber = otherOutlierQuery.value(6).toInt();
+                            reportPreviousEntry.lineNumber = reportPreviousEntry.originalText.isEmpty() ? -1 : lineNumber - 1;
+                            reportCurrentEntry.rawOriginalText = reportCurrentEntry.originalText;
+                            reportCurrentEntry.lineNumber = lineNumber;
+                            reportCurrentEntry.chunkId = otherOutlierQuery.value(7).toUInt();
+                            reportCurrentEntry.mecabKana = pendingObservedReading;
+                            reportNextEntry.lineNumber = reportNextEntry.originalText.isEmpty() ? -1 : lineNumber + 1;
+                        }
+                    }
+                    if (!reviewingHeld && pendingReviewId > 0) {
+                        pendingIsReference = referenceSurfaces.contains(pendingReviewId);
+                        pendingReferenceSupport = referenceSupportCounts.value(pendingReviewId);
+                        if (pendingIsReferenceOutlier)
+                            pendingReferenceSupport = outlierSupport;
+                    }
+                    reportProgress(true);
+                    if (cancelRequested) {
+                        const QString stopped = tr("誤読整理を中止しました。保存済み %1 / %2 件から次回再開します。")
+                            .arg(processedCount).arg(totalCandidateCount);
+                        if (progressInfoWindow) progressInfoWindow->appendText(stopped);
+                        qInfo().noquote() << stopped;
+                    }
+                    progressDialog.close();
+                    }
                 }
                 // 未確認残数は上記の自動解消スキャン後の値を数える（対応済み分を含めない）。
                 QSqlQuery countQuery(db);
@@ -4892,11 +6018,25 @@ void TextCanvas::exportMisreadReport()
                 if (heldCountQuery.exec(QStringLiteral(
                         "SELECT COUNT(*) FROM pending_review WHERE status='held_ai'")) && heldCountQuery.next())
                     heldCountAtOpen = heldCountQuery.value(0).toInt();
+                if (!reviewingHeld) {
+                    QSqlQuery outlierCountQuery(db);
+                    outlierCountQuery.prepare(QStringLiteral(
+                        "SELECT "
+                        "SUM(CASE WHEN d.baseline_outlier=1 THEN 1 ELSE 0 END),"
+                        "SUM(CASE WHEN d.other_outlier=1 THEN 1 ELSE 0 END) "
+                        "FROM pending_review p JOIN pending_review_context_decisions d "
+                        "ON d.pending_review_id=p.id WHERE p.status='pending'"));
+                    if (outlierCountQuery.exec() && outlierCountQuery.next()) {
+                        baselineOutlierCountAtOpen = outlierCountQuery.value(0).toInt();
+                        otherOutlierCountAtOpen = outlierCountQuery.value(1).toInt();
+                    }
+                }
                 db.close();
             }
         }
         QSqlDatabase::removeDatabase(conn);
     }
+    appendConfirmedAutoCorpus(autoConfirmedCorpusBlocks);
     if (pendingReviewContinuous_ && !pendingQueueAvailable) {
         pendingReviewContinuous_ = false;
         QMessageBox::information(this, tr("自動収集FIFO"),
@@ -4908,7 +6048,7 @@ void TextCanvas::exportMisreadReport()
     // 再生履歴から外れた古い行・未再生行をクリックした場合、対象語彙だけは現在の
     // 選択から取得できても playbackHistory.current() は以前のチャンクを指したままになる。
     // 現在履歴に対象語彙が含まれなければ、実際の選択行を現行辞書で再解析する。
-    if (pendingReviewId == 0 && !misreadTargetSurface_.isEmpty() &&
+    if (pendingReviewId == 0 && !reopeningSameContext && !misreadTargetSurface_.isEmpty() &&
         selectionStartLine >= 0 && selectionStartLine < totalLines()) {
         QString historyPlain = reportCurrentEntry.originalText;
         historyPlain.remove(u' ');
@@ -4954,6 +6094,15 @@ void TextCanvas::exportMisreadReport()
         if (!c.originalText.isEmpty()) { hasText = true; break; }
     }
     if (chunks.isEmpty() || !hasText) {
+        // Opening the FIFO again after every pending item has been reviewed is not
+        // a playback-history error.  Report the actual queue state instead.
+        if (pendingReviewId == 0 && pendingCountAtOpen == 0 && heldCountAtOpen == 0) {
+            pendingReviewContinuous_ = false;
+            pendingReviewHeldMode_ = false;
+            QMessageBox::information(this, tr("誤読レポート"),
+                                     tr("未確認例はありません。"));
+            return;
+        }
         QMessageBox::information(this, tr("誤読レポート"), tr("対象の再生履歴がありません。"));
         return;
     }
@@ -5033,7 +6182,7 @@ void TextCanvas::exportMisreadReport()
         firstFoundIdx = 0;
         lastFoundEndIdx = logLines.size();
     }
-    if (pendingReviewId > 0 && currentBlock.isEmpty()) {
+    if ((pendingReviewId > 0 || reopeningSameContext) && currentBlock.isEmpty()) {
         currentBlock << (QStringLiteral("【読み】") + reportCurrentEntry.originalText);
         if (!pendingObservedReading.isEmpty())
             currentBlock << (QStringLiteral("  自動収集時の対象読み: ") + pendingObservedReading);
@@ -5063,7 +6212,7 @@ void TextCanvas::exportMisreadReport()
             prevBlock << (QStringLiteral("  変換前原文: ") + prevEntry.rawOriginalText);
         }
     }
-    if ((pendingReviewId > 0 || selectionLineFallback) &&
+    if ((pendingReviewId > 0 || reopeningSameContext || selectionLineFallback) &&
         prevBlock.isEmpty() && reportPreviousEntry.isValid())
         prevBlock << (QStringLiteral("【読み】") + reportPreviousEntry.originalText);
 
@@ -5086,7 +6235,7 @@ void TextCanvas::exportMisreadReport()
             nextBlock << (QStringLiteral("  変換前原文: ") + nextEntry.rawOriginalText);
         }
     }
-    if ((pendingReviewId > 0 || selectionLineFallback) &&
+    if ((pendingReviewId > 0 || reopeningSameContext || selectionLineFallback) &&
         nextBlock.isEmpty() && reportNextEntry.isValid())
         nextBlock << (QStringLiteral("【読み】") + reportNextEntry.originalText);
 
@@ -5105,11 +6254,20 @@ void TextCanvas::exportMisreadReport()
     bool confirmedCorrect = false;
     bool dbCorrectionWrong = false;
     bool continuePendingAfterCurrent = pendingCountAtOpen > 0;
+    bool registerAnotherTargetRequested = false;
     QString labelSource = pendingReviewId > 0 ? QStringLiteral("corrected_nbest")
                                               : QStringLiteral("manual_misread");
     {
         QDialog dlg(this);
         dlg.setWindowTitle(tr("誤読レポート / N-best正解登録"));
+        // Keep the dense N-best review readable during long confirmation sessions
+        // without changing the font size of the main reader window.
+        QFont reportFont = dlg.font();
+        if (reportFont.pointSizeF() > 0.0)
+            reportFont.setPointSizeF(reportFont.pointSizeF() + 1.0);
+        else
+            reportFont.setPixelSize(qMax(1, reportFont.pixelSize() + 2));
+        dlg.setFont(reportFont);
         dlg.resize(980, 680);
         QVBoxLayout* layout = new QVBoxLayout(&dlg);
 
@@ -5117,13 +6275,43 @@ void TextCanvas::exportMisreadReport()
             pendingReviewId > 0
                 ? (reviewingHeld
                     ? tr("保留分を確認中（この例を含めて残り %1 件）").arg(pendingCountAtOpen)
-                    : tr("自動収集FIFOを確認中（この例を含めて残り %1 件／保留 %2 件）")
-                          .arg(pendingCountAtOpen).arg(heldCountAtOpen))
+                    : tr("自動収集FIFOを確認中（この例を含めて残り %1 件／基準文の外れ候補 %2 件／その他の外れ候補 %3 件／保留 %4 件）")
+                          .arg(pendingCountAtOpen).arg(baselineOutlierCountAtOpen)
+                          .arg(otherOutlierCountAtOpen).arg(heldCountAtOpen))
                 : tr("未確認の自動収集例: %1 件（現在の誤読登録後に続けて確認します）")
                       .arg(pendingCountAtOpen),
             &dlg);
         fifoCountLabel->setStyleSheet(QStringLiteral("font-weight: bold; color: #cc6600;"));
+        fifoCountLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(fifoCountLabel);
+
+        if (pendingReviewId > 0 && !reviewingHeld) {
+            QString priorityText;
+            if (pendingIsReferenceOutlier) {
+                priorityText = tr("【最優先・基準文外れ値候補】この暫定基準文だけが離れています。同じ読みの他サンプル %1 件／他サンプルからの平均距離 %2")
+                    .arg(pendingReferenceSupport).arg(pendingDivergence, 0, 'f', 2);
+            } else if (pendingIsOtherOutlier) {
+                priorityText = tr("【その他の外れ値候補】同じ読みの集団より、別読みの文例に近い候補です。乖離度 %1")
+                    .arg(pendingDivergence, 0, 'f', 2);
+            } else if (pendingIsReference) {
+                priorityText = tr("【暫定基準文】後続判定の基準です。同じ読みの他サンプル %1 件／他サンプルからの平均距離 %2")
+                    .arg(pendingReferenceSupport).arg(pendingDivergence, 0, 'f', 2);
+            } else {
+                priorityText = tr("【高乖離優先候補】基準文からの乖離度 %1")
+                    .arg(pendingDivergence, 0, 'f', 2);
+            }
+            if (!pendingObservedReading.isEmpty())
+                priorityText += tr("／読み %1").arg(pendingObservedReading);
+            QLabel* priorityLabel = new QLabel(priorityText, &dlg);
+            priorityLabel->setWordWrap(true);
+            priorityLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            priorityLabel->setStyleSheet(pendingIsReferenceOutlier
+                ? QStringLiteral("font-weight: bold; color: #cc0000;")
+                : pendingIsOtherOutlier
+                    ? QStringLiteral("font-weight: bold; color: #cc6600;")
+                    : QStringLiteral("font-weight: bold; color: #0066aa;"));
+            layout->addWidget(priorityLabel);
+        }
 
         QHBoxLayout* settingsRow = new QHBoxLayout();
         settingsRow->addWidget(new QLabel(tr("対象語彙:"), &dlg));
@@ -5157,11 +6345,23 @@ void TextCanvas::exportMisreadReport()
         contextLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
         layout->addWidget(contextLabel);
 
+        const auto& jumanSettings = ProfileManager::instance().settings().jyuman;
+        const bool showJumanReference = jumanSettings.isJumanEnabled()
+            && QFileInfo::exists(jumanSettings.jumanExePath);
+        QLabel* jumanReferenceLabel = new QLabel(&dlg);
+        jumanReferenceLabel->setWordWrap(true);
+        jumanReferenceLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        jumanReferenceLabel->setStyleSheet(QStringLiteral(
+            "padding:4px; background:#f3f7fb; color:#334; border:1px solid #ccd8e5;"));
+        jumanReferenceLabel->setVisible(showJumanReference);
+        layout->addWidget(jumanReferenceLabel);
+
         QLabel* candidateGuideLabel = new QLabel(
             tr("※ 正解欄は対象語彙の読みだけを判定します。対象語彙以外の誤読はこの登録では無視し、別の誤読として登録してください。"
                " 比較に不要な候補は行を右クリックして一時的に非表示にできます。"),
             &dlg);
         candidateGuideLabel->setWordWrap(true);
+        candidateGuideLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
         candidateGuideLabel->setStyleSheet(QStringLiteral("color:#555;"));
         layout->addWidget(candidateGuideLabel);
 
@@ -5169,6 +6369,8 @@ void TextCanvas::exportMisreadReport()
         candidateTable->setColumnCount(5);
         candidateTable->setHorizontalHeaderLabels({tr("正解"), tr("順位"), tr("コスト"), tr("表層"), tr("読み")});
         candidateTable->verticalHeader()->setVisible(false);
+        candidateTable->verticalHeader()->setDefaultSectionSize(
+            QFontMetrics(candidateTable->font()).height() + 10);
         candidateTable->setSelectionBehavior(QAbstractItemView::SelectRows);
         candidateTable->setSelectionMode(QAbstractItemView::NoSelection);
         candidateTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -5300,6 +6502,7 @@ void TextCanvas::exportMisreadReport()
             return html;
         };
         bool candidatesDirty = false;
+        int jumanRequestSerial = 0;
         auto rebuildCandidates = [&]() {
             targetSurface = targetCombo->currentText().trimmed();
             contextWordCount = contextSpin->value();
@@ -5348,15 +6551,37 @@ void TextCanvas::exportMisreadReport()
                                           .arg(learningContext));
             }
 
-            QApplication::setOverrideCursor(Qt::WaitCursor);
+            if (showJumanReference) {
+                const int requestSerial = ++jumanRequestSerial;
+                const QString jumanInput = learningContext;
+                jumanReferenceLabel->setProperty("requestSerial", requestSerial);
+                jumanReferenceLabel->setText(tr("Juman++参考解析：解析中…"));
+                auto* watcher = new QFutureWatcher<QString>(&dlg);
+                connect(watcher, &QFutureWatcher<QString>::finished, &dlg,
+                        [watcher, jumanReferenceLabel, requestSerial]() {
+                    const QString result = watcher->result();
+                    watcher->deleteLater();
+                    if (jumanReferenceLabel->property("requestSerial").toInt() != requestSerial)
+                        return;
+                    jumanReferenceLabel->setText(result.isEmpty()
+                        ? QObject::tr("Juman++参考解析：解析結果を取得できませんでした")
+                        : QObject::tr("Juman++参考解析：%1").arg(result));
+                });
+                watcher->setFuture(QtConcurrent::run(jumanReferenceAnalysis, jumanInput));
+            }
+
             const auto rawCandidates = runNBestAnalysis(learningContext, requestedNBest);
-            QApplication::restoreOverrideCursor();
             // 分かち方だけが違い、最終的な読みが同じ候補は最上位の1件だけ表示する。
             nbestCandidates.clear();
             nbestOriginalRanks.clear();
             QStringList seenReadings;
             for (int i = 0; i < rawCandidates.size(); ++i) {
                 const QString reading = candidateReading(rawCandidates[i]);
+                // A standalone iteration mark may be returned as the literal reading "々"
+                // (for example 蝶 / 々 -> チョウ々).  Keep valid compounds such as
+                // 蝶々 -> チョウチョウ, but never offer a path whose reading still
+                // contains an unexpanded iteration mark as a trainable N-best candidate.
+                if (reading.contains(QChar(0x3005))) continue;
                 if (seenReadings.contains(reading)) continue;
                 seenReadings.append(reading);
                 nbestCandidates.append(rawCandidates[i]);
@@ -5377,26 +6602,34 @@ void TextCanvas::exportMisreadReport()
                 candidateTable->setItem(row, 4, new QTableWidgetItem(readingText));
                 // 1位を含む全行を同じウィジェットで描画し、通常セルとHTMLラベルの
                 // 余白・フォントメトリクス差による文字位置ずれを防ぐ。
-                QLabel* surfaceDiff = new QLabel(
+                SelectableCandidateLabel* surfaceDiff = new SelectableCandidateLabel(
                     surfaceText.toHtmlEscaped(),
                     candidateTable);
                 surfaceDiff->setTextFormat(Qt::RichText);
+                surfaceDiff->setTextInteractionFlags(Qt::TextSelectableByMouse);
+                surfaceDiff->clickAction = [candidateTable, row]() {
+                    if (QTableWidgetItem* item = candidateTable->item(row, 0))
+                        item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+                };
                 surfaceDiff->setFont(candidateTable->font());
                 surfaceDiff->setMargin(3);
-                surfaceDiff->setAttribute(Qt::WA_TransparentForMouseEvents);
                 // 下敷きのQTableWidgetItemの文字が透けて重なって見えるのを防ぐため、
                 // セルの背景色で不透明に塗り潰す。
                 surfaceDiff->setAutoFillBackground(true);
                 surfaceDiff->setBackgroundRole(QPalette::Base);
                 candidateTable->setCellWidget(row, 3, surfaceDiff);
 
-                QLabel* readingDiff = new QLabel(
+                SelectableCandidateLabel* readingDiff = new SelectableCandidateLabel(
                     targetReadingHtml(c, targetSurface),
                     candidateTable);
                 readingDiff->setTextFormat(Qt::RichText);
+                readingDiff->setTextInteractionFlags(Qt::TextSelectableByMouse);
+                readingDiff->clickAction = [candidateTable, row]() {
+                    if (QTableWidgetItem* item = candidateTable->item(row, 0))
+                        item->setCheckState(item->checkState() == Qt::Checked ? Qt::Unchecked : Qt::Checked);
+                };
                 readingDiff->setFont(candidateTable->font());
                 readingDiff->setMargin(3);
-                readingDiff->setAttribute(Qt::WA_TransparentForMouseEvents);
                 readingDiff->setAutoFillBackground(true);
                 readingDiff->setBackgroundRole(QPalette::Base);
                 candidateTable->setCellWidget(row, 4, readingDiff);
@@ -5418,15 +6651,19 @@ void TextCanvas::exportMisreadReport()
         QDialogButtonBox* buttons = new QDialogButtonBox(&dlg);
         QPushButton* registerContinueButton = nullptr;
         QPushButton* registerReturnButton = nullptr;
+        QPushButton* registerAnotherTargetButton = nullptr;
         QPushButton* skipButton = nullptr;
         QPushButton* heldButton = nullptr;
         bool skipRequested = false;
         bool heldRequested = false;
+        QEventLoop reportDialogLoop;
         if (pendingCountAtOpen > 0) {
             registerContinueButton = buttons->addButton(
                 tr("登録して続ける"), QDialogButtonBox::AcceptRole);
             registerReturnButton = buttons->addButton(
                 tr("登録して戻る"), QDialogButtonBox::AcceptRole);
+            registerAnotherTargetButton = buttons->addButton(
+                QString::fromUtf8(u8"登録してこの文内の別語彙"), QDialogButtonBox::AcceptRole);
             if (pendingReviewId > 0) {
                 // 保存せず、ステータスも変えずに、他の溜まっている未確認例へ移動する。
                 // この例はこのセッション中だけ再表示しないようにする。
@@ -5445,6 +6682,10 @@ void TextCanvas::exportMisreadReport()
                 [&](QAbstractButton* button) {
             if (button == registerContinueButton) continuePendingAfterCurrent = true;
             if (button == registerReturnButton) continuePendingAfterCurrent = false;
+            if (button == registerAnotherTargetButton) {
+                continuePendingAfterCurrent = false;
+                registerAnotherTargetRequested = true;
+            }
             if (button == skipButton) skipRequested = true;
             if (button == heldButton) heldRequested = true;
         });
@@ -5461,9 +6702,19 @@ void TextCanvas::exportMisreadReport()
                     tr("対象語彙、前後語数、またはN-best数が変わっています。\n「候補を更新」を押してから登録してください。"));
                 return;
             }
-            dlg.accept();
+            // 連続確認ではaccept()でネイティブウィンドウを隠さず、内容を
+            // 読み取るところまで現在のダイアログを表示したままにする。
+            dlg.setResult(QDialog::Accepted);
+            reportDialogLoop.quit();
         });
-        connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
+        connect(buttons, &QDialogButtonBox::rejected, &dlg, [&]() {
+            if (skipRequested || heldRequested) {
+                dlg.setResult(QDialog::Rejected);
+                reportDialogLoop.quit();
+            } else {
+                dlg.reject();
+            }
+        });
         targetCombo->setFocus();
         // N-bestの長い表層・読みを毎回手で広げなくて済むよう、TextCanvasが表示されている
         // モニターの作業領域ほぼ全幅を使う。adjustSize()は指定幅を内容の最小幅へ戻して
@@ -5483,7 +6734,6 @@ void TextCanvas::exportMisreadReport()
         // スタック上に保持したまま局所イベントループで終了を待ち、開いている間も
         // メイン画面のPlay/Pause操作を可能にする。確認対象は上でコピー済みなので、
         // 読み上げ位置が進んでもこのダイヤログの内容は変化しない。
-        QEventLoop reportDialogLoop;
         connect(&dlg, &QDialog::finished,
                 &reportDialogLoop, &QEventLoop::quit);
         dlg.setWindowModality(Qt::NonModal);
@@ -5502,7 +6752,24 @@ void TextCanvas::exportMisreadReport()
                 return;
             }
             if (skipRequested && pendingReviewId > 0) {
-                // 保存もステータス変更もせず、他の溜まっている未確認例へ移動する。
+                // 再起動後にも同じ例を出さないよう、スキップをDBへ永続化する。
+                const QString conn = QStringLiteral("pending_fifo_skip_%1")
+                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+                {
+                    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+                    db.setDatabaseName(QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite")));
+                    if (db.open()) {
+                        QSqlQuery q(db);
+                        q.prepare(QStringLiteral(
+                            "UPDATE pending_review SET status='skipped_manual',reviewed_at=? "
+                            "WHERE id=? AND status IN ('pending','held_ai')"));
+                        q.addBindValue(QDateTime::currentDateTime().toString(Qt::ISODate));
+                        q.addBindValue(pendingReviewId);
+                        q.exec();
+                        db.close();
+                    }
+                }
+                QSqlDatabase::removeDatabase(conn);
                 skippedPendingReviewIds_.insert(pendingReviewId);
                 pendingReviewContinuous_ = true;
                 QTimer::singleShot(0, this, &TextCanvas::exportMisreadReport);
@@ -5555,6 +6822,29 @@ void TextCanvas::exportMisreadReport()
 
     // 既存の misread_report_*.txt があれば（machineCode()が実行毎にブレても）
     // 一番新しく更新されたものに追記し続ける。無ければ新規作成（machineCodeで修飾）。
+    if (pendingReviewId > 0 && continuePendingAfterCurrent) {
+        const QString conn = QStringLiteral("pending_fifo_registering_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+            db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
+            db.setDatabaseName(QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite")));
+            if (db.open()) {
+                QSqlQuery q(db);
+                q.prepare(QStringLiteral("UPDATE pending_review SET status='registering' WHERE id=? AND status IN ('pending','held_ai')"));
+                q.addBindValue(pendingReviewId);
+                q.exec();
+                db.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(conn);
+    }
+
+    const QString registrationFilePath = filePath;
+    const auto registrationChunks = chunks;
+    const int registrationCursorLine = cursorLine;
+    const auto registrationTask = [=]() {
+    static QMutex registrationMutex;
+    QMutexLocker registrationLock(&registrationMutex);
     QString reportPath;
     {
         QDir dir(ProfileManager::misreadReportDir());
@@ -5567,8 +6857,23 @@ void TextCanvas::exportMisreadReport()
     }
     QFile f(reportPath);
     if (!f.open(QIODevice::Append | QIODevice::Text)) {
-        QMessageBox::warning(this, tr("誤読レポート"),
-            tr("レポートファイルを開けませんでした:\n%1").arg(reportPath));
+        qWarning() << "[MisreadReport] レポートファイルを開けません:" << reportPath << f.errorString();
+        if (pendingReviewId > 0) {
+            const QString conn = QStringLiteral("pending_fifo_file_rollback_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+            {
+                QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+                db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
+                db.setDatabaseName(QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite")));
+                if (db.open()) {
+                    QSqlQuery q(db);
+                    q.prepare(QStringLiteral("UPDATE pending_review SET status='pending' WHERE id=? AND status='registering'"));
+                    q.addBindValue(pendingReviewId);
+                    q.exec();
+                    db.close();
+                }
+            }
+            QSqlDatabase::removeDatabase(conn);
+        }
         return;
     }
     const qint64 reportOffset = f.size();
@@ -5615,6 +6920,7 @@ void TextCanvas::exportMisreadReport()
         const QString connectionName = QStringLiteral("misread_nbest_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
         {
             QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+            db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
             const QDir dbDir = QFileInfo(ProfileManager::contextReadingDbPath()).dir();
             const QString dbPath = dbDir.filePath(QStringLiteral("nbest_training.sqlite"));
             QDir().mkpath(dbDir.absolutePath());
@@ -5755,9 +7061,20 @@ void TextCanvas::exportMisreadReport()
     }
 
     if (trainingSaved) {
+        QVector<AutoCorpusEmission> confirmedBlocks;
+        for (int i = 0; i < nbestCandidates.size(); ++i) {
+            if (i >= correctCandidates.size() || !correctCandidates[i]) continue;
+            const QString block = confirmedAutoCorpusBlock(
+                nbestCandidates[i], targetSurface, correctReading);
+            if (!block.isEmpty())
+                confirmedBlocks.append({targetSurface, correctReading, block});
+        }
+        appendConfirmedAutoCorpus(confirmedBlocks);
+
         const QString conn = QStringLiteral("pending_fifo_done_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
         {
             QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), conn);
+            db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=10000"));
             db.setDatabaseName(QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite")));
             if (db.open()) {
                 QSqlQuery q(db);
@@ -5782,6 +7099,51 @@ void TextCanvas::exportMisreadReport()
                     q.addBindValue(compactCurrent);
                 }
                 q.exec();
+                if (pendingReviewId > 0) {
+                    QSqlQuery provisionalQuery(db);
+                    provisionalQuery.prepare(QStringLiteral(
+                        "SELECT current_reading FROM pending_review_context_decisions "
+                        "WHERE pending_review_id=?"));
+                    provisionalQuery.addBindValue(pendingReviewId);
+                    QString provisionalReading;
+                    if (provisionalQuery.exec() && provisionalQuery.next())
+                        provisionalReading = provisionalQuery.value(0).toString();
+
+                    auto normalizedForCompare = [](QString reading) {
+                        reading.remove(u' ').remove(QChar(0x3000));
+                        return KanaConverter::hiraganaToKatakana(reading);
+                    };
+                    if (!provisionalReading.isEmpty()
+                            && normalizedForCompare(provisionalReading)
+                                != normalizedForCompare(correctReading)) {
+                        if (continuePendingAfterCurrent) {
+                            // Keep this review session's baseline and priority snapshot.
+                            // All changed baselines are applied together on the next normal open.
+                            QSqlQuery deferQuery(db);
+                            deferQuery.prepare(QStringLiteral(
+                                "INSERT OR IGNORE INTO pending_review_deferred_recalc("
+                                "reference_pending_id) VALUES(?)"));
+                            deferQuery.addBindValue(pendingReviewId);
+                            deferQuery.exec();
+                        } else {
+                            QSqlQuery restoreQuery(db);
+                            restoreQuery.prepare(QStringLiteral(
+                                "UPDATE pending_review SET status='pending',reviewed_at=NULL "
+                                "WHERE status='context_redundant' AND id IN ("
+                                "SELECT pending_review_id FROM pending_review_context_decisions "
+                                "WHERE nearest_import_id=? AND auto_skipped=1)"));
+                            restoreQuery.addBindValue(-pendingReviewId);
+                            restoreQuery.exec();
+
+                            QSqlQuery clearAuditQuery(db);
+                            clearAuditQuery.prepare(QStringLiteral(
+                                "DELETE FROM pending_review_context_decisions "
+                                "WHERE nearest_import_id=?"));
+                            clearAuditQuery.addBindValue(-pendingReviewId);
+                            clearAuditQuery.exec();
+                        }
+                    }
+                }
                 db.close();
             }
         }
@@ -5790,35 +7152,65 @@ void TextCanvas::exportMisreadReport()
 
     QString bookmarkNote;
     if (addBookmarkChecked) {
-        if (filePath.isEmpty()) {
+        if (registrationFilePath.isEmpty()) {
             bookmarkNote = tr("\n（未保存のファイルのためブックマークは追加されませんでした）");
         } else {
             int bookmarkLine = -1;
-            for (const auto& c : chunks) {
+            for (const auto& c : registrationChunks) {
                 if (c.lineNumber >= 0) { bookmarkLine = c.lineNumber; break; }
             }
-            if (bookmarkLine < 0) bookmarkLine = cursorLine;
+            if (bookmarkLine < 0) bookmarkLine = registrationCursorLine;
             const QString label = !comment.isEmpty() ? comment : tr("誤読レポート");
-            ProfileManager::instance().addBookmark(filePath, bookmarkLine, label);
+            ProfileManager::instance().addBookmark(registrationFilePath, bookmarkLine, label);
         }
     }
 
     QString trainingNote;
     if (!trainingDbError.isEmpty())
         trainingNote = tr("\nN-best学習DBへの保存に失敗しました: %1").arg(trainingDbError);
-    if (trainingSaved && pendingCountAtOpen > 0 && continuePendingAfterCurrent) {
-        pendingReviewContinuous_ = true;
-        QTimer::singleShot(0, this, &TextCanvas::exportMisreadReport);
-        return;
-    }
-    pendingReviewContinuous_ = false;
-    pendingReviewHeldMode_ = false;
     // 登録完了ダイアログは、保存処理中に遅れて表示されて再生再開操作を妨げるため無効化。
     // 必要になれば以下を戻せるよう削除せず残しておく。
     // QMessageBox::information(this, tr("誤読レポート"),
     //     tr("レポートとN-best学習データを追加しました:\n%1").arg(reportPath) + bookmarkNote + trainingNote);
     if (!trainingDbError.isEmpty())
         qWarning() << "[MisreadReport] N-best学習DBへの保存に失敗:" << trainingDbError;
+    if (!trainingSaved && pendingReviewId > 0) {
+        const QString rollbackConn = QStringLiteral("pending_fifo_rollback_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), rollbackConn);
+            db.setDatabaseName(QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite")));
+            if (db.open()) {
+                QSqlQuery q(db);
+                q.prepare(QStringLiteral("UPDATE pending_review SET status='pending' WHERE id=? AND status='registering'"));
+                q.addBindValue(pendingReviewId);
+                q.exec();
+                db.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(rollbackConn);
+    }
+    };
+
+    QtConcurrent::run(registrationTask);
+    if (registerAnotherTargetRequested) {
+        reopenMisreadPreviousText_ = reportPreviousEntry.originalText;
+        reopenMisreadCurrentText_ = reportCurrentEntry.originalText;
+        reopenMisreadNextText_ = reportNextEntry.originalText;
+        reopenMisreadLineNumber_ = reportCurrentEntry.lineNumber;
+        reopenMisreadChunkId_ = reportCurrentEntry.chunkId;
+        reopenMisreadSameContext_ = true;
+        pendingReviewContinuous_ = true;
+        pendingReviewHeldMode_ = false;
+        QTimer::singleShot(0, this, &TextCanvas::exportMisreadReport);
+        return;
+    }
+    if (pendingCountAtOpen > 0 && continuePendingAfterCurrent) {
+        pendingReviewContinuous_ = true;
+        QTimer::singleShot(0, this, &TextCanvas::exportMisreadReport);
+        return;
+    }
+    pendingReviewContinuous_ = false;
+    pendingReviewHeldMode_ = false;
 }
 
 // ブックマーク一覧ダイアログ。

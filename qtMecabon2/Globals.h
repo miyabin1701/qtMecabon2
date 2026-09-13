@@ -15,6 +15,10 @@
 #include <QVector>
 #include <atomic>
 
+// CMakeのproject(VERSION ...)から生成される、アプリ全体共通のバージョン情報。
+extern const QString APP_VERSION;
+extern const QString APP_BUILD_REVISION;
+
 // ─── 再生済み履歴（Pause中の履歴ナビ用） ───────────────────────────
 struct PlaybackHistoryEntry {
     int     lineNumber   = -1;

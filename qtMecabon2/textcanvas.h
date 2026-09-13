@@ -350,6 +350,12 @@ private:
     bool pendingReviewContinuous_ = false; // FIFO確認中は登録後すぐ次の未確認例を開く
     bool pendingReviewHeldMode_ = false; // trueならpendingではなくheld_ai（保留分）を順送りする
     bool misreadReportDialogOpen_ = false; // 非モーダル誤読レポートの二重起動防止
+    bool reopenMisreadSameContext_ = false;
+    QString reopenMisreadPreviousText_;
+    QString reopenMisreadCurrentText_;
+    QString reopenMisreadNextText_;
+    int reopenMisreadLineNumber_ = -1;
+    quint32 reopenMisreadChunkId_ = 0;
     // 「スキップして次へ」で見送った例のid。ステータスは変更せず(pendingのまま)、
     // このセッション中だけ同じ例を再表示しないようにする。
     QSet<qlonglong> skippedPendingReviewIds_;

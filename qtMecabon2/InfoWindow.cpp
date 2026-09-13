@@ -626,8 +626,19 @@ void InfoWindow::applyWindowTitle(const QString& base) {
 }
 
 void InfoWindow::switchToInfoEdit() {
-    // ビルド中は情報ログへの切替を拒否
-    if (m_buildThread && m_buildThread->isRunning()) return;
+    // ビルド中はビルドログを維持する。ただしビルド完了直後に読み上げを
+    // 開始した場合、buildFinished の表示後もスレッド終了処理が一瞬だけ残り、
+    // Play通知による切替が捨てられることがある。Play中なら終了後に一度だけ
+    // 再試行し、確実に情報ログへ戻す。
+    if (m_buildThread && m_buildThread->isRunning()) {
+        if (PlayStateManager::instance().getPlayState() == PlayState::Play) {
+            connect(m_buildThread, &QThread::finished, this, [this]() {
+                if (PlayStateManager::instance().getPlayState() == PlayState::Play)
+                    switchToInfoEdit();
+            }, Qt::SingleShotConnection);
+        }
+        return;
+    }
     bool isDark = ProfileManager::instance().settings().other.selBackColorBlack;
 
 //    if (isDark) {

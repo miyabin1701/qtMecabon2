@@ -294,6 +294,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     systemDicBuildEdit->setText(settings.mecab.systemDictionaryBuildFolder);
     neologdCsvDirEdit->setText(settings.mecab.neologdCsvDir);
     novelSaveFolderEdit->setText(settings.oper.novelSaveFolder);
+    aiVocabularyNovelFolderEdit->setText(settings.oper.aiVocabularyNovelFolder);
     // 辞書パス
     kojienExeEdit->setText(settings.koujien.koujienExePath);
     kojienDataEdit->setText(settings.koujien.koujienDataPath);
@@ -483,6 +484,37 @@ QWidget* SettingsDialog::createMecabTab() {
     connect(novelSaveFolderEdit, &QLineEdit::textChanged, novelSaveFolderEdit, [=](const QString& text) {
         novelSaveFolderEdit->setToolTip(text);
     });
+
+    // --- AI語彙検索 小説フォルダー ---
+    // Web取得先とは別。ユーザーが所有するTXT群から、学習に不足している
+    // 同形異音語の文例をローカル検索するための明示的な検索ルート。
+    QPushButton* aiVocabularyNovelFolderLabel = new QPushButton(tr("AI語彙検索 小説フォルダー..."));
+    aiVocabularyNovelFolderLabel->setFlat(true);
+    aiVocabularyNovelFolderLabel->setCursor(Qt::PointingHandCursor);
+    aiVocabularyNovelFolderLabel->setToolTip(tr(
+        "クリックして、AIさんが不足語彙の文例検索に使う小説TXTフォルダーを選択"));
+
+    aiVocabularyNovelFolderEdit = new QLineEdit();
+    aiVocabularyNovelFolderEdit->setPlaceholderText(tr("未設定（自動検索しません）"));
+    layout->addRow(aiVocabularyNovelFolderLabel, aiVocabularyNovelFolderEdit);
+    connect(aiVocabularyNovelFolderLabel, &QPushButton::clicked, this, [=]() {
+        QString path = QFileDialog::getExistingDirectory(
+            tab, tr("AI語彙検索に使う小説フォルダーを選択"),
+            aiVocabularyNovelFolderEdit->text());
+        if (!path.isEmpty()) aiVocabularyNovelFolderEdit->setText(path);
+    });
+    connect(aiVocabularyNovelFolderEdit, &QLineEdit::textChanged,
+            aiVocabularyNovelFolderEdit, [=](const QString& text) {
+        aiVocabularyNovelFolderEdit->setToolTip(text);
+    });
+    QLabel* aiVocabularyNovelFolderHelp = new QLabel(tr(
+        "AIさんが、BERT・補正DB・コーパスに不足している複数読み語彙の文例を、"
+        "このフォルダー内のTXTから検索するために使います。"
+        "Web小説取得の保存先も、TXTが存在する場合は収集・学習・テスト候補へ自動的に加えます。"
+        "ダウンロードした小説のPDFもこのフォルダーへ保存し、TXT化して検索対象にしてください。"
+        "本文は外部へ送信しません。"));
+    aiVocabularyNovelFolderHelp->setWordWrap(true);
+    layout->addRow(QString(), aiVocabularyNovelFolderHelp);
 
     // --- オリジナルneologdフォルダー ---
     QPushButton* neologdCsvDirLabel = new QPushButton(tr("オリジナルneologdフォルダー..."));
@@ -1389,6 +1421,9 @@ QWidget* SettingsDialog::createDictTab() {
     jumanGroup->setStyleSheet("font-weight: bold;");
     layout->addWidget(jumanGroup);
     jumanEnabledCheck = new QCheckBox(tr("Juman++ を使用する"));
+    jumanEnabledCheck->setToolTip(tr(
+        "Juman++ は任意です。無効でも読み上げできますが、読みや単語の区切り"
+        "（分かち書き）の検証・補正に使用しているため、文章によっては誤読が増える場合があります。"));
     layout->addWidget(jumanEnabledCheck);
     // Juman++ exe パス（参照ボタン押下時にインストール案内を表示）
     {
@@ -1731,6 +1766,7 @@ void SettingsDialog::accept()
 	settings.mecab.systemDictionaryBuildFolder = systemDicBuildEdit->text();
 	settings.mecab.neologdCsvDir = neologdCsvDirEdit->text();
 	settings.oper.novelSaveFolder = novelSaveFolderEdit->text();
+	settings.oper.aiVocabularyNovelFolder = aiVocabularyNovelFolderEdit->text().trimmed();
     // --- 辞書パス ---
     settings.koujien.koujienExePath  = kojienExeEdit->text();
     settings.koujien.koujienDataPath = kojienDataEdit->text();

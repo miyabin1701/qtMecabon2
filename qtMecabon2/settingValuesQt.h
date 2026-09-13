@@ -82,6 +82,10 @@ struct OperationalSetting {
     // 切り替えても小説の保存場所が巻き込まれないように、また逆も同様）。
     // ルビ抽出CSV（辞書ビルド素材）は引き続き mecab.systemDictionaryBuildFolder/seed 配下。
     QString novelSaveFolder;
+
+    // AI学習用の追加語彙検索元。ここに加えて novelSaveFolder 内にTXTがあれば、
+    // Web取得小説も同じ収集・学習・テスト候補として使用する。
+    QString aiVocabularyNovelFolder;
 };
 
 struct OtherSetting {
@@ -263,7 +267,7 @@ struct JumanppSetting {
     QString jumanExePath;           // jumanpp_v2.exe のパス（デフォルト: <appDir>/jumanpp/jumanpp_v2.exe）
     QString jumanDicPath;           // 辞書パス（未使用予約）
     QString jumanOptions;           // --config= などのオプション
-    bool    jumanEnabled = true;    // 使用フラグ
+    bool    jumanEnabled = false;   // 任意機能。新規環境では未導入時の警告を避けるため無効
     bool    jumanDlGuideSeen = false; // インストール案内を表示済みか
 
     bool isJumanEnabled() const { return jumanEnabled && !jumanExePath.isEmpty(); }

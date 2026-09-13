@@ -1,6 +1,22 @@
 cmake_minimum_required(VERSION 3.5)
 
-project(qtMecabon2 VERSION 0.1 LANGUAGES CXX)
+project(qtMecabon2 VERSION 2.0.1 LANGUAGES CXX)
+
+find_package(Git QUIET)
+set(QTMECABON_GIT_REVISION "unknown")
+if(GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --short HEAD
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.."
+        OUTPUT_VARIABLE QTMECABON_GIT_REVISION
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+endif()
+
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/AppVersion.h.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/AppVersion.h"
+    @ONLY)
 
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTOMOC ON)
@@ -123,6 +139,7 @@ qt_add_executable(qtMecabon2
     FastTextEntry.h
     VoiceEntry.h
     TtsSynthesisThread.h TtsSynthesisThread.cpp
+    MisreadContextRule.h MisreadContextRule.cpp
     VoiceVoxTtsEngine.h VoiceVoxTtsEngine.cpp
     AbstractTtsEngine.h
     SapiTtsEngine.h SapiTtsEngine.cpp
@@ -270,6 +287,9 @@ target_link_libraries(qtMecabon2 PRIVATE Qt${QT_VERSION_MAJOR}::Widgets
 	${CMAKE_CURRENT_SOURCE_DIR}/onnxruntime.lib
     PRIVATE)
 
+target_include_directories(qtMecabon2 PRIVATE
+    "${CMAKE_CURRENT_BINARY_DIR}/generated")
+
 # --- BERT同形異音語判定用ONNX Runtime(qtMecabon2-yomikataで検証済みv1.13.1、
 #     VoiceVox同梱のvoicevox_onnxruntime.dllとは別物、独立したOrt::Env/Sessionを使う) ---
 if (WIN32)
@@ -323,7 +343,11 @@ if(QT_VERSION_MAJOR EQUAL 6)
 endif()
 
 if (WIN32)
-    set(APP_ICON_RESOURCE_WINDOWS "${CMAKE_CURRENT_SOURCE_DIR}/qtMecabon2.rc")
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/qtMecabon2.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/qtMecabon2.rc"
+        @ONLY)
+    set(APP_ICON_RESOURCE_WINDOWS "${CMAKE_CURRENT_BINARY_DIR}/qtMecabon2.rc")
     target_sources(qtMecabon2 PRIVATE ${APP_ICON_RESOURCE_WINDOWS})
 endif()
 

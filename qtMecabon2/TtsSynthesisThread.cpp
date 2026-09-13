@@ -11,6 +11,7 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDir>
+#include <QMap>
 #include <QSet>
 #include <QUuid>
 
@@ -25,60 +26,32 @@ static AutoCollectTargetMatch findCompleteTokenSpan(const QStringList& tokens, c
     AutoCollectTargetMatch result;
     result.target = target;
     if (target.isEmpty()) return result;
-    for (int first = 0; first < tokens.size(); ++first) {
-        QString joined;
-        for (int i = first; i < tokens.size(); ++i) {
-            joined += tokens[i];
-            if (joined == target) {
-                result.first = first;
-                result.last = i;
-                return result;
-            }
-            if (!target.startsWith(joined)) break;
-        }
+    // Learning is only valid when the registered homograph is one complete
+    // MeCab token.  Do not treat a substring of a compound or a concatenation
+    // of adjacent tokens as an occurrence of the target vocabulary.
+    int matched = -1;
+    for (int i = 0; i < tokens.size(); ++i) {
+        if (tokens[i] != target) continue;
+        if (matched >= 0) return result; // ambiguous repeated target in one sample
+        matched = i;
     }
+    result.first = matched;
+    result.last = matched;
     return result;
 }
 
-// 同じ箇所に「側」「側に」や「木」「実」「木の実」が登録されている場合、
-// 助詞を末尾に巻き込んだ対象を除外した上で、包含する最長の語彙だけを収集する。
+// Only exact, unique MeCab-token matches are collection targets.  Registered
+// compounds and component vocabulary no longer compete by longest match.
 static QStringList selectLongestAutoCollectTargets(const QStringList& tokens,
                                                    const QStringList& registeredTargets)
 {
-    static const QSet<QString> trailingParticles = {
-        QStringLiteral("は"), QStringLiteral("が"), QStringLiteral("を"), QStringLiteral("に"),
-        QStringLiteral("へ"), QStringLiteral("と"), QStringLiteral("で"), QStringLiteral("の"),
-        QStringLiteral("も"), QStringLiteral("や"), QStringLiteral("か"), QStringLiteral("ね"),
-        QStringLiteral("よ"), QStringLiteral("ぞ"), QStringLiteral("さえ"), QStringLiteral("まで"),
-        QStringLiteral("から"), QStringLiteral("より"), QStringLiteral("だけ"), QStringLiteral("しか"),
-        QStringLiteral("ばかり"), QStringLiteral("など"), QStringLiteral("って")
-    };
-
-    QList<AutoCollectTargetMatch> matches;
-    for (const QString& target : registeredTargets) {
-        const AutoCollectTargetMatch match = findCompleteTokenSpan(tokens, target);
-        if (match.first < 0) continue;
-        // 1トークン語彙は除外しない。複数トークン対象の末尾が独立した助詞なら、
-        // 「側に」「殿は」のような誤った対象範囲なので収集しない。
-        if (match.last > match.first && trailingParticles.contains(tokens[match.last])) continue;
-        matches.append(match);
-    }
-
     QStringList selected;
-    for (int i = 0; i < matches.size(); ++i) {
-        bool containedByLonger = false;
-        for (int j = 0; j < matches.size(); ++j) {
-            if (i == j) continue;
-            const bool containsSpan = matches[j].first <= matches[i].first &&
-                                      matches[j].last >= matches[i].last;
-            const bool strictlyLonger = matches[j].first < matches[i].first ||
-                                        matches[j].last > matches[i].last;
-            if (containsSpan && strictlyLonger) {
-                containedByLonger = true;
-                break;
-            }
+    QSet<QString> seen;
+    for (const QString& target : registeredTargets) {
+        if (!seen.contains(target) && findCompleteTokenSpan(tokens, target).first >= 0) {
+            seen.insert(target);
+            selected.append(target);
         }
-        if (!containedByLonger) selected.append(matches[i].target);
     }
     return selected;
 }
@@ -116,6 +89,33 @@ static QString normalizedAutoCollectReading(QString reading)
     return reading;
 }
 
+static QSet<QString> autoCollectContextWindow(const QStringList& tokens,
+                                              const QString& target)
+{
+    QSet<QString> window;
+    const AutoCollectTargetMatch span = findCompleteTokenSpan(tokens, target);
+    if (span.first < 0) return window;
+    const int first = qMax(0, span.first - 4);
+    const int last = qMin(tokens.size() - 1, span.last + 4);
+    for (int i = first; i <= last; ++i) {
+        if (i < span.first || i > span.last)
+            window.insert(tokens[i]);
+    }
+    return window;
+}
+
+static double autoCollectContextSimilarity(const QSet<QString>& a,
+                                           const QSet<QString>& b)
+{
+    if (a.isEmpty() || b.isEmpty()) return 0.0;
+    int intersection = 0;
+    for (const QString& token : a) {
+        if (b.contains(token)) ++intersection;
+    }
+    const int unionSize = a.size() + b.size() - intersection;
+    return unionSize > 0 ? static_cast<double>(intersection) / unionSize : 0.0;
+}
+
 // 一度N-best学習DBへ登録された対象語彙の再出現を、後で人が正読/誤読確認する
 // FIFOへ無通知で蓄積する。N-best生成は読み上げ中には行わない。
 static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
@@ -141,25 +141,58 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                 "line_number INTEGER, chunk_id INTEGER, status TEXT NOT NULL DEFAULT 'pending', "
                 "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, "
                 "UNIQUE(target_surface,target_text))"));
+            q.exec(QStringLiteral(
+                "CREATE TABLE IF NOT EXISTS auto_collection_vocabulary ("
+                "surface TEXT PRIMARY KEY, readings TEXT NOT NULL, reading_count INTEGER NOT NULL, "
+                "part_of_speech TEXT, source_files TEXT, enabled INTEGER NOT NULL DEFAULT 1, "
+                "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"));
+            q.exec(QStringLiteral(
+                "CREATE TABLE IF NOT EXISTS equivalent_readings ("
+                "surface TEXT NOT NULL, reading TEXT NOT NULL, preferred INTEGER NOT NULL DEFAULT 0, "
+                "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(surface,reading))"));
 
-            // ひとつ前の自動収集例には、今回の文を後文として補完できる。
+            // Older executables may already have queued an occurrence before the equivalent
+            // reading was registered.  Resolve those rows without deleting their audit trail.
+            q.exec(QStringLiteral(
+                "UPDATE pending_review SET status='equivalent_reading',reviewed_at=CURRENT_TIMESTAMP "
+                "WHERE status='pending' AND EXISTS (SELECT 1 FROM equivalent_readings e "
+                "WHERE e.surface=pending_review.target_surface "
+                "AND e.reading=pending_review.observed_reading)"));
+
+            // 今回の物理的な直前チャンクに属する自動収集例だけへ、後文を補完する。
+            // 以前は「following_textが空の最新1件」を無条件更新していたため、対象語彙が
+            // 何文も出ない区間を越えて、離れた文章同士が連結されていた。
             q.prepare(QStringLiteral(
-                "UPDATE pending_review SET following_text=? WHERE id=("
-                "SELECT id FROM pending_review WHERE status='pending' AND (following_text IS NULL OR following_text='') "
-                "ORDER BY id DESC LIMIT 1)"));
+                "UPDATE pending_review SET following_text=? "
+                "WHERE status='pending' AND (following_text IS NULL OR following_text='') "
+                "AND chunk_id=? AND target_text=?"));
             q.addBindValue(current.originalText);
+            q.addBindValue(static_cast<qulonglong>(previous.chunkId));
+            q.addBindValue(previous.originalText);
             q.exec();
 
             const QStringList surfaces = current.originalText.split(u' ', Qt::SkipEmptyParts);
             QStringList registeredTargets;
-            if (q.exec(QStringLiteral("SELECT DISTINCT target_surface FROM imports WHERE target_surface<>''"))) {
+            // The collection catalogue is authoritative.  Past imports must
+            // not silently turn an ordinary/compound component into a target.
+            // Also require at least two distinct normalized readings.
+            if (q.exec(QStringLiteral(
+                    "SELECT surface,readings FROM auto_collection_vocabulary "
+                    "WHERE enabled<>0 AND surface<>'' AND reading_count>=2"))) {
                 while (q.next()) {
                     const QString target = q.value(0).toString();
-                    registeredTargets.append(target);
+                    QSet<QString> distinctReadings;
+                    const QStringList listed = q.value(1).toString().split(u'/', Qt::SkipEmptyParts);
+                    for (const QString& reading : listed) {
+                        const QString normalized = normalizedAutoCollectReading(reading);
+                        if (!normalized.isEmpty()) distinctReadings.insert(normalized);
+                    }
+                    if (distinctReadings.size() >= 2)
+                        registeredTargets.append(target);
                 }
             }
-            // 単字の対象（例: 力）を複合語（魔力、魅力など）の内部で誤検出せず、
-            // 同一トークン範囲に複数候補がある場合は助詞除外付き最長一致にする。
+            // A target must equal one unique token; compound substrings and
+            // adjacent-token concatenations are intentionally ignored.
             const QStringList targets = selectLongestAutoCollectTargets(surfaces, registeredTargets);
             const QStringList readings = current.mecabKana.split(u' ', Qt::SkipEmptyParts);
             for (const QString& target : targets) {
@@ -192,26 +225,67 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                         observed += readings[i];
                 }
 
-                // 辞書等の現在の解析で一語のまま既知の正読になっている語は、
-                // 誤読候補として繰り返し収集しない。異なる正読候補が複数ある
-                // 同形語は文脈判定が必要なので、この除外を適用しない。
-                if (matchedSpan.first >= 0 && matchedSpan.first == matchedSpan.last && !observed.isEmpty()) {
-                    QSet<QString> confirmedReadings;
-                    QSqlQuery knownReadings(db);
-                    knownReadings.prepare(QStringLiteral(
-                        "SELECT DISTINCT correct_reading FROM imports "
-                        "WHERE target_surface=? AND correct_reading<>''"));
-                    knownReadings.addBindValue(target);
-                    if (knownReadings.exec()) {
-                        while (knownReadings.next()) {
-                            const QString normalized = normalizedAutoCollectReading(knownReadings.value(0).toString());
-                            if (!normalized.isEmpty()) confirmedReadings.insert(normalized);
+                // 同じ意味・用法で複数の読みが許容される語は、BERTで読み分けず、
+                // いずれの許容読みでも正解としてFIFO収集を行わない。
+                bool equivalentReadingAccepted = false;
+                if (!observed.isEmpty()) {
+                    QSqlQuery equivalentReadings(db);
+                    equivalentReadings.prepare(QStringLiteral(
+                        "SELECT reading FROM equivalent_readings WHERE surface=?"));
+                    equivalentReadings.addBindValue(target);
+                    if (equivalentReadings.exec()) {
+                        const QString normalizedObserved = normalizedAutoCollectReading(observed);
+                        while (equivalentReadings.next()) {
+                            if (normalizedAutoCollectReading(equivalentReadings.value(0).toString())
+                                    == normalizedObserved) {
+                                equivalentReadingAccepted = true;
+                                break;
+                            }
                         }
                     }
-                    if (confirmedReadings.size() == 1
-                        && confirmedReadings.contains(normalizedAutoCollectReading(observed)))
-                        continue;
                 }
+                if (equivalentReadingAccepted)
+                    continue;
+
+                // 語彙全体ではなく「語彙＋読み」ごとに充足を管理する。20例に達した
+                // 読みは通常収集を止めるが、既存例と周辺4語の重なりが小さい新文脈は
+                // BERTの汎化に有益なので引き続き採用する。未出の読みは常に収集する。
+                constexpr int kSaturatedReadingSamples = 20;
+                constexpr double kCoveredContextSimilarity = 0.60;
+                const QString normalizedObserved = normalizedAutoCollectReading(observed);
+                int confirmedSameReadingCount = 0;
+                bool contextAlreadyCovered = false;
+                if (!normalizedObserved.isEmpty()) {
+                    const QSet<QString> currentWindow = autoCollectContextWindow(surfaces, target);
+                    QVector<QSet<QString>> learnedWindows;
+                    QSqlQuery knownSamples(db);
+                    knownSamples.prepare(QStringLiteral(
+                        "SELECT correct_reading,target_text FROM imports "
+                        "WHERE target_surface=? AND correct_reading<>'' ORDER BY id DESC"));
+                    knownSamples.addBindValue(target);
+                    if (knownSamples.exec()) {
+                        while (knownSamples.next()) {
+                            if (normalizedAutoCollectReading(knownSamples.value(0).toString())
+                                    != normalizedObserved)
+                                continue;
+                            ++confirmedSameReadingCount;
+                            const QStringList learnedTokens = knownSamples.value(1).toString()
+                                .split(u' ', Qt::SkipEmptyParts);
+                            learnedWindows.append(autoCollectContextWindow(learnedTokens, target));
+                        }
+                        if (confirmedSameReadingCount >= kSaturatedReadingSamples) {
+                            for (const QSet<QString>& learnedWindow : learnedWindows) {
+                                if (autoCollectContextSimilarity(currentWindow, learnedWindow)
+                                        >= kCoveredContextSimilarity) {
+                                    contextAlreadyCovered = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (confirmedSameReadingCount >= kSaturatedReadingSamples && contextAlreadyCovered)
+                    continue;
 
                 // すでに人が確認してimportsへ登録した同一対象語彙・同一文は、
                 // 再確認しても学習例が増えないためFIFOへ入れない。分かち空白の
@@ -244,14 +318,142 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                 q.addBindValue(target);
                 q.exec();
             }
-            // キュー全体も1000件を上限とし、FIFOの最古から除外する。
+            // 大規模な複数小説走査でも同形異音語の候補を失わないよう、
+            // キュー全体は20万件まで保持し、FIFOの最古から除外する。
+            constexpr int kMaxPendingReviewCount = 200000;
             q.exec(QStringLiteral(
                 "DELETE FROM pending_review WHERE id IN (SELECT id FROM pending_review "
-                "WHERE status='pending' ORDER BY id DESC LIMIT -1 OFFSET 1000)"));
+                "WHERE status='pending' ORDER BY id DESC LIMIT -1 OFFSET %1)")
+                .arg(kMaxPendingReviewCount));
             db.close();
         }
     }
     QSqlDatabase::removeDatabase(connectionName);
+}
+
+static void logAutoCollectionCoverageSummary()
+{
+    constexpr int kRequiredSamplesPerReading = 20;
+    const QString dbPath = QDir(ProfileManager::misreadReportDir())
+        .filePath(QStringLiteral("nbest_training.sqlite"));
+    if (!QFileInfo::exists(dbPath)) return;
+
+    struct Coverage { int confirmed = 0; int pending = 0; };
+    QMap<QString, Coverage> coverage;
+    const QString connectionName = QStringLiteral("nbest_coverage_%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        db.setDatabaseName(dbPath);
+        if (db.open()) {
+            QSqlQuery confirmed(db);
+            if (confirmed.exec(QStringLiteral(
+                    "SELECT i.target_surface,i.correct_reading,COUNT(*) FROM imports i "
+                    "JOIN auto_collection_vocabulary v ON v.surface=i.target_surface AND v.enabled<>0 "
+                    "WHERE i.target_surface<>'' AND i.correct_reading<>'' "
+                    "GROUP BY i.target_surface,i.correct_reading"))) {
+                while (confirmed.next()) {
+                    const QString reading = normalizedAutoCollectReading(confirmed.value(1).toString());
+                    if (reading.isEmpty()) continue;
+                    const QString key = confirmed.value(0).toString() + QChar(0x001f) + reading;
+                    coverage[key].confirmed += confirmed.value(2).toInt();
+                }
+            }
+            QSqlQuery pending(db);
+            if (pending.exec(QStringLiteral(
+                    "SELECT p.target_surface,COALESCE(NULLIF(d.current_reading,''),p.observed_reading),COUNT(*) "
+                    "FROM pending_review p LEFT JOIN pending_review_context_decisions d "
+                    "ON d.pending_review_id=p.id JOIN auto_collection_vocabulary v "
+                    "ON v.surface=p.target_surface AND v.enabled<>0 WHERE p.status='pending' "
+                    "GROUP BY p.target_surface,COALESCE(NULLIF(d.current_reading,''),p.observed_reading)"))) {
+                while (pending.next()) {
+                    const QString reading = normalizedAutoCollectReading(pending.value(1).toString());
+                    if (reading.isEmpty()) continue;
+                    const QString key = pending.value(0).toString() + QChar(0x001f) + reading;
+                    coverage[key].pending += pending.value(2).toInt();
+                }
+            }
+            db.close();
+        }
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+
+    int satisfiedPairs = 0;
+    int insufficientPairs = 0;
+    int pendingSamples = 0;
+    qint64 confirmedShortageTotal = 0;
+    qint64 projectedShortageTotal = 0;
+    QStringList insufficientLines;
+    QStringList satisfiedLines;
+    for (auto it = coverage.cbegin(); it != coverage.cend(); ++it) {
+        const int separator = it.key().indexOf(QChar(0x001f));
+        const QString surface = it.key().left(separator);
+        const QString reading = it.key().mid(separator + 1);
+        pendingSamples += it.value().pending;
+        const int projected = it.value().confirmed + it.value().pending;
+        if (it.value().confirmed >= kRequiredSamplesPerReading) {
+            ++satisfiedPairs;
+            satisfiedLines.append(QStringLiteral("  [充足] %1 / %2 : 確定 %3件")
+                .arg(surface, reading).arg(it.value().confirmed));
+        } else {
+            ++insufficientPairs;
+            const int confirmedShortage = kRequiredSamplesPerReading - it.value().confirmed;
+            const int projectedShortage = qMax(0, kRequiredSamplesPerReading - projected);
+            confirmedShortageTotal += confirmedShortage;
+            projectedShortageTotal += projectedShortage;
+            insufficientLines.append(QStringLiteral(
+                "  [不足] %1 / %2 : 確定 %3件、未確認 %4件、あと %5件"
+                "（未確認採用後はあと %6件）")
+                .arg(surface, reading).arg(it.value().confirmed).arg(it.value().pending)
+                .arg(confirmedShortage).arg(projectedShortage));
+        }
+    }
+    QStringList report;
+    const QFileInfo dbInfo(dbPath);
+    const qint64 currentBytes = dbInfo.size();
+    qint64 knownSampleCount = 0;
+    {
+        const QString sizeConnectionName = QStringLiteral("nbest_coverage_size_%1")
+            .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+        {
+            QSqlDatabase sizeDb = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), sizeConnectionName);
+            sizeDb.setDatabaseName(dbPath);
+            if (sizeDb.open()) {
+                QSqlQuery count(sizeDb);
+                if (count.exec(QStringLiteral("SELECT COUNT(*) FROM pending_review")) && count.next())
+                    knownSampleCount = count.value(0).toLongLong();
+                sizeDb.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(sizeConnectionName);
+    }
+    // pending_review is retained as the sample audit trail after confirmation, so file size
+    // divided by its rows is a useful conservative observed cost per collected occurrence.
+    const double measuredBytesPerSample = knownSampleCount > 0
+        ? static_cast<double>(currentBytes) / knownSampleCount : 2048.0;
+    const double reserveFactor = 1.5; // SQLite indexes/cache growth and new vocabulary margin
+    const qint64 projectedAdditionalBytes = qRound64(
+        projectedShortageTotal * measuredBytesPerSample * reserveFactor);
+    const qint64 recommendedFreeBytes = qRound64(qMax(
+        100.0 * 1024.0 * 1024.0, static_cast<double>(projectedAdditionalBytes) * 2.0));
+    report << QStringLiteral("=== 読み上げ終了：語彙・読み別サンプル充足状況（目標 %1件） ===")
+                  .arg(kRequiredSamplesPerReading)
+           << QStringLiteral("充足 %1組／不足 %2組／今回を含む未確認 %3件")
+                  .arg(satisfiedPairs).arg(insufficientPairs).arg(pendingSamples)
+           << QStringLiteral("不足サンプル合計：確定基準 %1件／今回分採用後 %2件")
+                  .arg(confirmedShortageTotal).arg(projectedShortageTotal)
+           << QStringLiteral("収集DB：現在 %1 MB／実測 約%2 KB/サンプル")
+                  .arg(currentBytes / 1048576.0, 0, 'f', 2)
+                  .arg(measuredBytesPerSample / 1024.0, 0, 'f', 2)
+           << QStringLiteral("充足までの追加予測：約%1 MB／推奨空き容量：約%2 MB")
+                  .arg(projectedAdditionalBytes / 1048576.0, 0, 'f', 1)
+                  .arg(recommendedFreeBytes / 1048576.0, 0, 'f', 0)
+           << QStringLiteral("-- 不足一覧 --")
+           << insufficientLines
+           << QStringLiteral("-- 充足一覧 --")
+           << satisfiedLines
+           << QStringLiteral("=== 充足状況ここまで ===");
+    logQueue.push(report.join(u'\n'));
 }
 
 // WAV の末尾に無音を追加する（VoiceVox 出力の PCM WAV に対応）
@@ -422,6 +624,7 @@ void TtsSynthesisThread::stop()
 
 void TtsSynthesisThread::run()
 {    const SettingValues& settings = ProfileManager::instance().settings();
+    bool naturalCompletion = false;
 
     if (settings.ttsSelector == TTSNAME::VVoxCore) {
         engine = new VoiceVoxTtsEngine();
@@ -468,6 +671,7 @@ void TtsSynthesisThread::run()
                 && g_pipelineBusyCount.load() == 0
                 && currentState != PlayState::Pause
                 && !WebNovelFetchDialog::isAnyFetchInProgress()) {
+                naturalCompletion = true;
                 PlayStateManager::instance().setPlayState(PlayState::PreStop);
                 ttsQueue.clear();
                 break;
@@ -640,5 +844,7 @@ void TtsSynthesisThread::run()
 			}
         }
     }
+	if (naturalCompletion && settings.other.misreadAutoCollectionEnabled)
+		logAutoCollectionCoverageSummary();
 	runFlags.fetch_and(~Thread_Synth);
 }

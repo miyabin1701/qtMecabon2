@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "profilemanager.h"
 #include "winpretranslatemessage.h"
+#include "Globals.h"
 
 #include <QApplication>
 #include <QScreen>
@@ -12,6 +13,8 @@
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("qtMecabon2"));
+    QCoreApplication::setApplicationVersion(APP_VERSION);
     // ✅ プロファイルを先に読み込み（表示設定など含む）
     ProfileManager::instance().load();
 

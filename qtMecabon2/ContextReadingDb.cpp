@@ -250,6 +250,22 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
     QString bestReading;
     bool   originalIsCandidate = false;
     int    originalScore = std::numeric_limits<int>::min();
+    int defaultConfidence = std::numeric_limits<int>::min();
+    int secondConfidence = std::numeric_limits<int>::min();
+    QString defaultReading;
+    QHash<QString, int> scores;
+    for (const ContextReading& cand : candidates) {
+        if (cand.confidence > defaultConfidence) {
+            secondConfidence = defaultConfidence;
+            defaultConfidence = cand.confidence;
+            defaultReading = cand.reading;
+        } else if (cand.confidence > secondConfidence) {
+            secondConfidence = cand.confidence;
+        }
+    }
+    // Generated DBs store confirmed sample counts in confidence. A unique
+    // maximum is the default; minority readings require a positive link hit.
+    const bool hasGeneratedDefault = defaultConfidence > 1 && defaultConfidence > secondConfidence;
 
     for (const ContextReading& cand : candidates) {
         int score = 0;
@@ -358,6 +374,24 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
             originalIsCandidate = true;
             originalScore = score;
         }
+        scores.insert(cand.reading, score);
+    }
+
+    if (hasGeneratedDefault) {
+        QString selected = defaultReading;
+        int selectedMinorityScore = 0;
+        const int defaultScore = scores.value(defaultReading, 0);
+        for (const ContextReading& cand : candidates) {
+            if (cand.reading == defaultReading) continue;
+            const int score = scores.value(cand.reading, 0);
+            if (score > selectedMinorityScore && score > defaultScore) {
+                selectedMinorityScore = score;
+                selected = cand.reading;
+            }
+        }
+        if (!query.originalReading.isEmpty() && selected == query.originalReading)
+            return QString();
+        return selected;
     }
 
     // 文脈リンクが何も決めていない、またはMeCab元読みも最高スコアに並んでいる場合は

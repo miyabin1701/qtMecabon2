@@ -1,5 +1,9 @@
 ﻿// Globals.cpp
 #include "Globals.h"
+#include "AppVersion.h"
+
+const QString APP_VERSION = QStringLiteral(QTMECABON_VERSION);
+const QString APP_BUILD_REVISION = QStringLiteral(QTMECABON_GIT_REVISION);
 
 SharedQueue<MecabEntry> mecabQueue;
 SharedQueue<PreVoiceVoxEntry> openjtalkQueue(32);

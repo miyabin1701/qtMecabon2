@@ -108,6 +108,10 @@ void ProfileManager::load()
 	s.oper.webNovelFetchDialogOpacityPercent = ini.value("oper/webNovelFetchDialogOpacityPercent", 35).toInt();
 	s.oper.novelSaveFolder = defaultSafeDir(ini.value("oper/novelSaveFolder",
 	    QCoreApplication::applicationDirPath() + "/novels").toString());
+	// Empty means disabled. Do not pass this optional search root through
+	// defaultSafeDir(), which converts an empty Windows path to "./".
+	s.oper.aiVocabularyNovelFolder =
+	    ini.value("oper/aiVocabularyNovelFolder", QString()).toString().trimmed();
 
     s.oper.mruFiles.clear();
     int mruCount = ini.beginReadArray("oper/mruFiles");
@@ -265,7 +269,7 @@ void ProfileManager::load()
 		                                   "--config=" + jumanDir + "libexec/jumandic.conf").toString();
 		s.jyuman.jumanDicPath = ini.value("juman/dicPath", "").toString();
 	}
-	s.jyuman.jumanEnabled     = ini.value("juman/enabled",     true).toBool();
+	s.jyuman.jumanEnabled     = ini.value("juman/enabled",     false).toBool();
 	s.jyuman.jumanDlGuideSeen = ini.value("juman/dlGuideSeen", false).toBool();
 
     s.morphologyTest.exePath = ini.value("morphologyTest/exePath", "").toString();
@@ -351,6 +355,7 @@ void ProfileManager::save() const
 	ini.setValue("oper/infoWindowHeight", s.oper.infoWindowHeight);
 	ini.setValue("oper/webNovelFetchDialogOpacityPercent", s.oper.webNovelFetchDialogOpacityPercent);
 	ini.setValue("oper/novelSaveFolder", s.oper.novelSaveFolder);
+	ini.setValue("oper/aiVocabularyNovelFolder", s.oper.aiVocabularyNovelFolder);
 
     ini.beginWriteArray("oper/mruFiles");
     for (int i = 0; i < s.oper.mruFiles.size(); ++i) {

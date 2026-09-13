@@ -1330,8 +1330,6 @@ void AnalysisThread::run() {
     const QString aiOutputDictPath = ProfileManager::aiOutputDictPath();
     dictFile.setFileName(aiOutputDictPath);
 	loadKnownWordsIfNecessary(aiOutputDictPath);
-    dictFile.open(QIODevice::Append | QIODevice::Text);
-    dictOut.setDevice(&dictFile);
 
     while (running) {
         bool processed = false;
@@ -1700,6 +1698,18 @@ void AnalysisThread::writeDictLine(const QString& csvLine)
     if (!dictLock_.tryLock(5000)) {
         qWarning() << "AnalysisThread: dictLock_ tryLock timeout, skip write:" << csvLine;
         return;
+    }
+    // 初回起動だけでは空のai_output_dict.csvを作らない。実際に辞書行を
+    // 出力するときに初めて作成し、更新判定の誤通知を防ぐ。
+    if (!dictFile.isOpen()) {
+        QDir().mkpath(QFileInfo(dictFile.fileName()).absolutePath());
+        if (!dictFile.open(QIODevice::Append | QIODevice::Text)) {
+            qWarning() << "AnalysisThread: cannot open ai_output_dict.csv:"
+                       << dictFile.fileName() << dictFile.errorString();
+            dictLock_.unlock();
+            return;
+        }
+        dictOut.setDevice(&dictFile);
     }
     dictFile.seek(dictFile.size());  // 他プロセスが追記した分に追いつく
     dictOut << csvLine << Qt::endl;

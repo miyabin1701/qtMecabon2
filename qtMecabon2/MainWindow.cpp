@@ -273,7 +273,8 @@ MainWindow::MainWindow(QWidget* parent)
             // __DATE__ は "Mmm dd yyyy" 形式のコンパイル時定数。末尾4文字がビルド年。
             static const QString buildYear = QString(__DATE__).right(4);
             QMessageBox::about(nullptr, QObject::tr("qtMeCabon バージョン情報"),
-                QObject::tr("qtMeCabon2\nバージョン: 2.0.0\nCopyright (C) 2025-%1").arg(buildYear));
+                QObject::tr("qtMeCabon2\nバージョン: %1\nBuild: %2\nCopyright (C) 2025-%3")
+                    .arg(APP_VERSION, APP_BUILD_REVISION, buildYear));
         });
 
         menuButton->setMenu(menu);

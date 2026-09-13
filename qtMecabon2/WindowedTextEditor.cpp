@@ -677,6 +677,36 @@ void WindowedTextEditor::startPlayback()
     };
     if (!checkfiles()) { abortStartup(); return; }
     qDebug() << "[startPlayback timing] checkfiles done:" << startupTimer.elapsed() << "ms";
+
+    // 設定の「その他」タブにある自動収集がOFFのまま発声スキップを開始すると、
+    // 長編を高速走査しても誤読語彙が1件も収集されないため、開始前に確認する。
+    SettingValues& playbackSettings = ProfileManager::instance().settings();
+    if (playbackSettings.oper.soundOutputSkip
+        && !playbackSettings.other.misreadAutoCollectionEnabled) {
+        QMessageBox prompt(this);
+        prompt.setIcon(QMessageBox::Question);
+        prompt.setWindowTitle(tr("発声スキップで開始"));
+        prompt.setText(tr(
+            "発声スキップが有効ですが、誤読語彙の自動収集は無効です。\n\n"
+            "収集目的で実行する場合は、設定の「その他」タブにある\n"
+            "「登録済み誤読語彙の出現例を自動収集する」を有効にします。"));
+        auto* enableCollection = prompt.addButton(
+            tr("自動収集をONにして開始"), QMessageBox::AcceptRole);
+        prompt.addButton(tr("収集せず開始"), QMessageBox::DestructiveRole);
+        auto* cancelStart = prompt.addButton(QMessageBox::Cancel);
+        prompt.setDefaultButton(enableCollection);
+        prompt.exec();
+
+        if (prompt.clickedButton() == cancelStart) {
+            abortStartup();
+            return;
+        }
+        if (prompt.clickedButton() == enableCollection) {
+            playbackSettings.other.misreadAutoCollectionEnabled = true;
+            ProfileManager::instance().save();
+        }
+    }
+
     if (g_dictBuildInProgress) {
         QMessageBox::warning(this, tr("再生不可"),
             tr("辞書ビルド中のため、再生できません。"));
