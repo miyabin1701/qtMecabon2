@@ -1015,25 +1015,24 @@ QString KanaConverter::convertNumericText(const QString& originalText)
             result.replace(m.capturedStart(), m.capturedLength(), rep);
         }
     }
-    // (\d+)箇所 → 促音便あり（1箇所=イッカショ、6箇所=ロッカショ、8箇所=ハッカショ、10箇所=ジュッカショ）
-    // 「箇所」は2文字の助数詞のため、上の「1文字漢数字＋助数詞」テーブル（1文字josushiのみ対応）
-    // では変換できない。まず漢数字（一〜九、十・百・千の組み合わせ）＋箇所を直接アラビア数字に
-    // 変換してから、下の促音便処理にかける。
+    // 数字＋箇所／ヶ所／ヵ所／か所／カ所 → 促音便あり
+    // （1カ所=イッカショ、6カ所=ロッカショ、8カ所=ハッカショ、10カ所=ジュッカショ）。
+    // 2文字の助数詞のため、上の「1文字漢数字＋助数詞」テーブルでは変換できない。
+    // まず漢数字部分をアラビア数字に変換してから、表記揺れをまとめて読みへ変換する。
     {
-        QRegularExpression reKanji(QStringLiteral(u"[一二三四五六七八九十百千]+箇所"));
+        QRegularExpression reKanji(
+            QStringLiteral(u"([一二三四五六七八九十百千]+)(箇所|ヶ所|ヵ所|か所|カ所)"));
         QRegularExpressionMatchIterator it = reKanji.globalMatch(result);
         QList<QRegularExpressionMatch> matches;
         while (it.hasNext()) matches.append(it.next());
         for (int k = matches.size() - 1; k >= 0; --k) {
             const auto& m = matches[k];
-            QString numPart = m.captured(0);
-            numPart.chop(2);  // 末尾の「箇所」を除去
-            QString arabic = kanjiNumeralRunToArabic(numPart);
-            result.replace(m.capturedStart(), m.capturedLength(), arabic + "箇所");
+            QString arabic = kanjiNumeralRunToArabic(m.captured(1));
+            result.replace(m.capturedStart(), m.capturedLength(), arabic + m.captured(2));
         }
     }
     {
-        QRegularExpression re("(\\d+)箇所");
+        QRegularExpression re(QStringLiteral(u"(\\d+)(?:箇所|ヶ所|ヵ所|か所|カ所)"));
         QRegularExpressionMatchIterator it = re.globalMatch(result);
         QList<QRegularExpressionMatch> matches;
         while (it.hasNext()) matches.append(it.next());

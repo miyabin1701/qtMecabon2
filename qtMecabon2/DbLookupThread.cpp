@@ -89,6 +89,67 @@ void DbLookupThread::run()
             const QString& surface = surfaces[i];
             if (!containsKanjiDbl(surface)) continue;
 
+            // 「謁見の間」「応接の間」等の部屋名はマ固定。
+            // BERT/ContextReadingDbのどちらよりも先に適用し、表層列と基本形列の
+            // どちらで渡されても判定できるようにする。
+            const QString prev1 = i >= 1 ? surfaces.value(i - 1) : QString();
+            const QString prev2 = i >= 2 ? surfaces.value(i - 2) : QString();
+            const QString basePrev1 = i >= 1 ? bases.value(i - 1) : QString();
+            const QString basePrev2 = i >= 2 ? bases.value(i - 2) : QString();
+
+            // 「目撃 者」「容疑 者」など、MeCabが接尾的な「者=シャ」を既に
+            // 正しく選んでいる場合は、BERT/文脈DB/語彙DBで「モノ」へ逆補正しない。
+            // 元読みがモノの「何者」等には適用しないので、同形異音の余地は残る。
+            const QString originalReading = i < entry.mecabReadings.size()
+                ? KanaConverter::hiraganaToKatakana(entry.mecabReadings[i]) : QString();
+            const int currentPosid = i < entry.mecabPosid.size()
+                ? static_cast<int>(entry.mecabPosid[i]) : -1;
+            // posidは辞書・分割経路によって接尾辞扱いにならない場合があるため、
+            // MeCabが選んだ元読みそのものを基準にする。「その者」等で元読みが
+            // モノなら保護されず、目撃者・従事者等のシャだけが保護される。
+            const bool preserveShaSuffix = surface == QStringLiteral("者")
+                && originalReading == QStringLiteral("シャ");
+            // 週＋間など、辞書が接尾語として解析したカンだけを保護する。
+            // 長い間=アイダや間を置く=マは接尾語ではないため対象外。
+            const bool preserveKanSuffix = surface == QStringLiteral("間")
+                && (currentPosid == 51 || currentPosid == 58)
+                && originalReading == QStringLiteral("カン");
+            // 敬称の「殿=ドノ」を、文脈非依存の既定値「シンガリ」で逆補正しない。
+            // 最後尾を表す用法はMeCab自身がシンガリを選ぶため、その場合は保護しない。
+            const bool preserveDonoHonorific = surface == QStringLiteral("殿")
+                && originalReading == QStringLiteral("ドノ");
+            if (preserveShaSuffix || preserveKanSuffix || preserveDonoHonorific) {
+                qDebug() << "[DbLookupThread] preserve suffix reading:" << surface
+                         << "->" << originalReading;
+                if (bertPredictor && bertPredictor->isRegistered(surface)
+                    && bertResultIdx < bertResults.size()
+                    && bertResults[bertResultIdx].surface == surface)
+                    ++bertResultIdx;
+                continue;
+            }
+
+            static const QStringList roomNames = {
+                QStringLiteral("謁見"), QStringLiteral("応接"), QStringLiteral("茶"),
+                QStringLiteral("床"), QStringLiteral("仏"), QStringLiteral("居"),
+                QStringLiteral("客")
+            };
+            const bool isRoomMa = surface == QStringLiteral("間")
+                && (prev1 == QStringLiteral("の") || basePrev1 == QStringLiteral("の"))
+                && (roomNames.contains(prev2) || roomNames.contains(basePrev2));
+            if (isRoomMa) {
+                const QString reading = QStringLiteral("マ");
+                g_dbResultMap.insert(entry.chunkId, i, reading);
+                qDebug() << "[DbLookupThread] room-name guard:" << surface << "->" << reading;
+                if (ProfileManager::instance().settings().other.showReadingLog)
+                    logQueue.push(QString("[DB補正/部屋名] %1 → %2").arg(surface, reading));
+                // predict()の結果はBERT登録済み表記の出現順なので、この出現分も消費する。
+                if (bertPredictor && bertPredictor->isRegistered(surface)
+                    && bertResultIdx < bertResults.size()
+                    && bertResults[bertResultIdx].surface == surface)
+                    ++bertResultIdx;
+                continue;
+            }
+
             // --- 0. BERT登録済み表記はBERT判定を優先(ContextReadingDbより文脈依存判定に強い) ---
             if (bertPredictor && bertPredictor->isRegistered(surface)) {
                 if (bertResultIdx < bertResults.size() && bertResults[bertResultIdx].surface == surface) {

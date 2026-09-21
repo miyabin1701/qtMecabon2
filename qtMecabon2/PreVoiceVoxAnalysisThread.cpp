@@ -247,6 +247,15 @@ if (text.isEmpty()) continue;
 				QStringList jumanReadings = jumanMap[jumanKey];
 				if (jumanReadings.isEmpty()) continue;
 				QString jumanReading = jumanReadings.first();
+				// 「間を持たせる」は、会話などの空白をつなぐという意味の慣用句で「マ」。
+				// Juman++が期間を表す「アイダ」と誤判定することがあり、「間」は
+				// homographSetでJuman++優先のためVoiceVoxの正しい「マ」まで上書きしてしまう。
+				// 活用形（持たせる／持たせた等）も同じ語幹で判定し、ここで読みを確定する。
+				if (surfaces[i] == QStringLiteral("間") && i + 2 < surfaces.size()
+				    && surfaces[i + 1] == QStringLiteral("を")
+				    && surfaces[i + 2].startsWith(QStringLiteral("持たせ"))) {
+					jumanReading = QStringLiteral("マ");
+				}
 				// 「中から」は内部を表す「ナカから」。Juman++が音読み「チュウ」を返す
 				// 場合があるため、直後が格助詞「から」ならMeCabのナカを維持する。
 				if (surfaces[i] == QStringLiteral("中") && i + 1 < surfaces.size()
@@ -316,6 +325,7 @@ if (text.isEmpty()) continue;
 				// 次トークンが「に」のときは ホウ（種類・方向）として Juman++ のカタ補正をスキップ。
 				// 「〜の方が」「〜の方に」「〜の方へ」→ ホウ、「知られた方の(パーティー)」→ ホウ、
 				// 「示した方に」「向いた方に」（〜した方向に、の意）→ ホウ、
+				// 「尖っている方」「尖った方」→ ホウ（物の側・端）、
 				// 「応援していただける方は」「この方の」→ カタ（Juman++補正を適用）
 				if (surfaces[i] == "方" && mecabReading == "ホオ") {
 					bool nextIsGa = (i + 1 < surfaces.size() && surfaces[i + 1] == "が");
@@ -326,12 +336,19 @@ if (text.isEmpty()) continue;
 						 surfaces[i - 1] == "あの" || surfaces[i - 1] == "どの"));
 					bool prevIsTa = (i - 1 >= 0 && surfaces[i - 1] == "た");
 					bool nextIsNi = (i + 1 < surfaces.size() && surfaces[i + 1] == "に");
+					// 「〜ている方」は人物用法もあるため一般化せず、物の端を表す
+					// 「尖っている／尖った方」だけを明示的にホウへ分類する。
+					bool isPointedSide =
+						(i >= 3 && surfaces[i - 3].startsWith("尖っ")
+						 && surfaces[i - 2] == "て" && surfaces[i - 1] == "いる")
+						|| (i >= 2 && surfaces[i - 2].startsWith("尖っ")
+						    && surfaces[i - 1] == "た");
 					// 「他の方」（他人・別の人物の意）は「の方が」パターンに一致してもカタが正解
 					// 例：「他の方が使ったとして」
 					bool prevPrevIsHoka = (i - 2 >= 0 && surfaces[i - 2] == "他" && prevIsNo);
 					if (!prevPrevIsHoka &&
 					    (nextIsGa || prevIsNo || (nextIsNo && !prevIsDemonstrative)
-					    || (prevIsTa && nextIsNi))) continue;
+					    || (prevIsTa && nextIsNi) || isPointedSide)) continue;
 				}
 				// 方：MeCabが既にカタ（人物）と判定済みの場合、Juman++が文脈を考慮せず
 				// ホウ（種類・方向）に誤補正することがある（例：「次の方、ビックリ」で

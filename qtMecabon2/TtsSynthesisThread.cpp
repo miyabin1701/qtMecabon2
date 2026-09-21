@@ -151,6 +151,22 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                 "surface TEXT NOT NULL, reading TEXT NOT NULL, preferred INTEGER NOT NULL DEFAULT 0, "
                 "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(surface,reading))"));
 
+            // 確認対象から除外した例も、将来のBERT学習・コーパス抽出と監査に使える
+            // よう削除せず保持する。同一文の再出現は行を増やさず回数だけを加算する。
+            QSet<QString> pendingReviewColumns;
+            if (q.exec(QStringLiteral("PRAGMA table_info(pending_review)"))) {
+                while (q.next()) pendingReviewColumns.insert(q.value(1).toString());
+            }
+            if (!pendingReviewColumns.contains(QStringLiteral("occurrence_count")))
+                q.exec(QStringLiteral(
+                    "ALTER TABLE pending_review ADD COLUMN occurrence_count INTEGER NOT NULL DEFAULT 1"));
+            if (!pendingReviewColumns.contains(QStringLiteral("last_seen_at")))
+                q.exec(QStringLiteral(
+                    "ALTER TABLE pending_review ADD COLUMN last_seen_at TEXT"));
+            if (!pendingReviewColumns.contains(QStringLiteral("resolution_source")))
+                q.exec(QStringLiteral(
+                    "ALTER TABLE pending_review ADD COLUMN resolution_source TEXT"));
+
             // Older executables may already have queued an occurrence before the equivalent
             // reading was registered.  Resolve those rows without deleting their audit trail.
             q.exec(QStringLiteral(
@@ -196,11 +212,6 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
             const QStringList targets = selectLongestAutoCollectTargets(surfaces, registeredTargets);
             const QStringList readings = current.mecabKana.split(u' ', Qt::SkipEmptyParts);
             for (const QString& target : targets) {
-                // BERT補正フォルダーに専用headがある語彙は、予測結果や元読みとの
-                // 一致に関係なくBERT管理済みとして自動収集から外す。
-                if (hasDeployedBertHead(target))
-                    continue;
-
                 // BERT / ContextReadingDb / VocabularyDb の補正が実際に最終読みへ
                 // 適用された語彙は、既に補正経路で処理済みなので自動確認FIFOへ
                 // 重複収集しない。dbCorrected は FastTextThread で「候補が存在した」
@@ -216,13 +227,54 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                         }
                     }
                 }
-                if (correctedByDbOrBert)
-                    continue;
-
                 QString observed;
                 if (matchedSpan.first >= 0) {
                     for (int i = matchedSpan.first; i <= matchedSpan.last && i < readings.size(); ++i)
                         observed += readings[i];
+                }
+
+                // pending以外の状態で保存すれば確認ダイアログには出ないが、文脈・
+                // 観測読み・出現回数は学習候補として残る。既存の手動確認済み状態は
+                // 上書きせず、pendingだけを安全に自動解決状態へ移す。
+                const auto recordCoveredOccurrence = [&](const QString& status,
+                                                          const QString& source) {
+                    QSqlQuery audit(db);
+                    audit.prepare(QStringLiteral(
+                        "INSERT INTO pending_review("
+                        "target_surface,previous_text,target_text,observed_reading,line_number,"
+                        "chunk_id,status,reviewed_at,occurrence_count,last_seen_at,resolution_source) "
+                        "VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP,1,CURRENT_TIMESTAMP,?) "
+                        "ON CONFLICT(target_surface,target_text) DO UPDATE SET "
+                        "occurrence_count=COALESCE(pending_review.occurrence_count,1)+1,"
+                        "last_seen_at=CURRENT_TIMESTAMP,"
+                        "status=CASE WHEN pending_review.status='pending' THEN excluded.status "
+                        "ELSE pending_review.status END,"
+                        "reviewed_at=CASE WHEN pending_review.status='pending' "
+                        "THEN CURRENT_TIMESTAMP ELSE pending_review.reviewed_at END,"
+                        "resolution_source=CASE WHEN pending_review.status='pending' "
+                        "THEN excluded.resolution_source ELSE pending_review.resolution_source END"));
+                    audit.addBindValue(target);
+                    audit.addBindValue(previous.originalText);
+                    audit.addBindValue(current.originalText);
+                    audit.addBindValue(observed);
+                    audit.addBindValue(current.lineNumber);
+                    audit.addBindValue(static_cast<qulonglong>(current.chunkId));
+                    audit.addBindValue(status);
+                    audit.addBindValue(source);
+                    audit.exec();
+                };
+
+                // 専用headがある語彙も消さず、BERT管理済みの標本として記録する。
+                if (hasDeployedBertHead(target)) {
+                    recordCoveredOccurrence(QStringLiteral("covered_bert"),
+                                            QStringLiteral("deployed_bert_head"));
+                    continue;
+                }
+
+                if (correctedByDbOrBert) {
+                    recordCoveredOccurrence(QStringLiteral("covered_correction"),
+                                            QStringLiteral("runtime_db_or_bert"));
+                    continue;
                 }
 
                 // 同じ意味・用法で複数の読みが許容される語は、BERTで読み分けず、
@@ -244,8 +296,11 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                         }
                     }
                 }
-                if (equivalentReadingAccepted)
+                if (equivalentReadingAccepted) {
+                    recordCoveredOccurrence(QStringLiteral("equivalent_reading"),
+                                            QStringLiteral("equivalent_readings"));
                     continue;
+                }
 
                 // 語彙全体ではなく「語彙＋読み」ごとに充足を管理する。20例に達した
                 // 読みは通常収集を止めるが、既存例と周辺4語の重なりが小さい新文脈は
@@ -284,24 +339,82 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                         }
                     }
                 }
-                if (confirmedSameReadingCount >= kSaturatedReadingSamples && contextAlreadyCovered)
+                if (confirmedSameReadingCount >= kSaturatedReadingSamples && contextAlreadyCovered) {
+                    recordCoveredOccurrence(QStringLiteral("covered_training"),
+                                            QStringLiteral("confirmed_reading_context"));
                     continue;
+                }
+
+                // 未確認例同士も「語彙＋観測読み」単位で重複を抑える。
+                // 以前は人が確認してimportsへ移すまで同じ読みが語彙ごと最大50件まで
+                // 溜まり、似た文脈がFIFOを圧迫していた。異なる読みは別枠として残す。
+                constexpr int kMaxPendingSamplesPerReading = 10;
+                int pendingSameReadingCount = 0;
+                bool pendingContextAlreadyCovered = false;
+                const QSet<QString> currentPendingWindow =
+                    autoCollectContextWindow(surfaces, target);
+                QSqlQuery pendingSamples(db);
+                pendingSamples.prepare(QStringLiteral(
+                    "SELECT observed_reading,target_text FROM pending_review "
+                    "WHERE target_surface=? AND status='pending' ORDER BY id DESC"));
+                pendingSamples.addBindValue(target);
+                if (pendingSamples.exec()) {
+                    while (pendingSamples.next()) {
+                        if (normalizedAutoCollectReading(pendingSamples.value(0).toString())
+                                != normalizedObserved)
+                            continue;
+                        ++pendingSameReadingCount;
+                        const QStringList pendingTokens = pendingSamples.value(1).toString()
+                            .split(u' ', Qt::SkipEmptyParts);
+                        const QSet<QString> pendingWindow =
+                            autoCollectContextWindow(pendingTokens, target);
+                        if (autoCollectContextSimilarity(currentPendingWindow, pendingWindow)
+                                >= kCoveredContextSimilarity) {
+                            pendingContextAlreadyCovered = true;
+                            break;
+                        }
+                    }
+                }
+                if (pendingSameReadingCount >= kMaxPendingSamplesPerReading ||
+                    pendingContextAlreadyCovered) {
+                    recordCoveredOccurrence(QStringLiteral("covered_pending_cluster"),
+                                            QStringLiteral("pending_reading_context"));
+                    continue;
+                }
 
                 // すでに人が確認してimportsへ登録した同一対象語彙・同一文は、
                 // 再確認しても学習例が増えないためFIFOへ入れない。分かち空白の
                 // 有無だけが違う文も同一とみなす。
                 QSqlQuery learned(db);
                 learned.prepare(QStringLiteral(
-                    "SELECT 1 FROM imports WHERE target_surface=? AND "
-                    "REPLACE(REPLACE(target_text,' ',''),'　','')=? LIMIT 1"));
+                    "SELECT correct_reading FROM imports WHERE target_surface=? AND "
+                    "REPLACE(REPLACE(target_text,' ',''),'　','')=? "
+                    "ORDER BY id DESC"));
                 learned.addBindValue(target);
                 learned.addBindValue(compact);
-                if (learned.exec() && learned.next())
+                bool exactHandledReading = false;
+                if (learned.exec()) {
+                    while (learned.next()) {
+                        if (normalizedAutoCollectReading(learned.value(0).toString())
+                                == normalizedObserved) {
+                            exactHandledReading = true;
+                            break;
+                        }
+                    }
+                }
+                if (exactHandledReading) {
+                    recordCoveredOccurrence(QStringLiteral("covered_import"),
+                                            QStringLiteral("exact_context_and_reading"));
                     continue;
+                }
 
                 q.prepare(QStringLiteral(
-                    "INSERT OR IGNORE INTO pending_review(target_surface,previous_text,target_text,observed_reading,line_number,chunk_id) "
-                    "VALUES(?,?,?,?,?,?)"));
+                    "INSERT INTO pending_review(target_surface,previous_text,target_text,observed_reading,"
+                    "line_number,chunk_id,occurrence_count,last_seen_at) "
+                    "VALUES(?,?,?,?,?,?,1,CURRENT_TIMESTAMP) "
+                    "ON CONFLICT(target_surface,target_text) DO UPDATE SET "
+                    "occurrence_count=COALESCE(pending_review.occurrence_count,1)+1,"
+                    "last_seen_at=CURRENT_TIMESTAMP"));
                 q.addBindValue(target);
                 q.addBindValue(previous.originalText);
                 // N-best再生成時に対象位置を確実に特定できるよう、分かち空白を保持する。

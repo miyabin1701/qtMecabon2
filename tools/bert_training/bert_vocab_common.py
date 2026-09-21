@@ -81,6 +81,7 @@ class Head:
     weight: np.ndarray
     bias: np.ndarray
     classes: list[str]
+    metadata: dict | None = None
 
     def predict(self, vectors: np.ndarray) -> np.ndarray:
         return np.argmax(vectors @ self.weight.T + self.bias, axis=1)
@@ -104,7 +105,14 @@ def load_head(path: Path) -> Head:
         offset += 4
         classes.append(data[offset : offset + length].tobytes().decode("utf-8"))
         offset += length
-    return Head(weight, bias, classes)
+    metadata = None
+    if len(data) >= offset + 8 and data[offset : offset + 4].tobytes() == b"META":
+        length = struct.unpack_from("<I", data, offset + 4)[0]
+        offset += 8
+        if len(data) < offset + length:
+            raise ValueError(f"truncated VHED metadata: {path}")
+        metadata = json.loads(data[offset : offset + length].tobytes().decode("utf-8"))
+    return Head(weight, bias, classes, metadata)
 
 
 def save_head(path: Path, head: Head) -> None:
@@ -119,6 +127,13 @@ def save_head(path: Path, head: Head) -> None:
         for label in head.classes:
             raw = label.encode("utf-8")
             stream.write(struct.pack("<i", len(raw)))
+            stream.write(raw)
+        if head.metadata is not None:
+            raw = json.dumps(
+                head.metadata, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+            stream.write(b"META")
+            stream.write(struct.pack("<I", len(raw)))
             stream.write(raw)
 
 

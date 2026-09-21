@@ -11,7 +11,8 @@
 
 const QString rebuildFlagPath = "/build_failed.flag";
 
-// CSV・コーパスが辞書より新しいか判定（起動時チェック用）
+// 通常CSV・手動コーパスが辞書より新しいか判定（起動時チェック用）。
+// 自動蓄積の ai_output_dict.csv / autocorpus*.txt は通知対象外。
 // ProfileManager から作業フォルダを取得して確認する
 bool isDictRebuildRequired();
 

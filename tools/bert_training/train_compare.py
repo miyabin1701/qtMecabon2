@@ -5,6 +5,7 @@ import csv
 import json
 import random
 from collections import defaultdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -33,6 +34,47 @@ def accuracy(
     y_values = np.asarray([label for _, label in valid])
     total = len(labels) if count_unknown_as_wrong else len(y_values)
     return int((head.predict(x_values) == y_values).sum()), total
+
+
+def evaluation_metadata(
+    head: Head, vectors: np.ndarray, labels: list[str], train_total: int, seed: int
+) -> dict:
+    predictions = [head.classes[index] for index in head.predict(vectors)]
+    per_class = {}
+    f1_scores = []
+    for label in head.classes:
+        indexes = [i for i, expected in enumerate(labels) if expected == label]
+        true_positive = sum(predictions[i] == label for i in indexes)
+        predicted_total = sum(predicted == label for predicted in predictions)
+        precision = true_positive / predicted_total if predicted_total else 0.0
+        recall = true_positive / len(indexes) if indexes else None
+        f1 = (
+            2 * precision * recall / (precision + recall)
+            if recall is not None and precision + recall
+            else 0.0
+        )
+        if indexes:
+            f1_scores.append(f1)
+        per_class[label] = {
+            "correct": true_positive,
+            "total": len(indexes),
+            "precision": precision,
+            "recall": recall,
+            "f1": f1,
+        }
+    correct = sum(predicted == expected for predicted, expected in zip(predictions, labels))
+    return {
+        "format_version": 1,
+        "accuracy": correct / len(labels) if labels else None,
+        "macro_f1": sum(f1_scores) / len(f1_scores) if f1_scores else None,
+        "correct": correct,
+        "evaluation_samples": len(labels),
+        "training_samples": train_total,
+        "per_class": per_class,
+        "split_policy": "dataset_train_test_files; use work-level separation when preparing data",
+        "random_seed": seed,
+        "evaluated_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def train_layer(
@@ -108,7 +150,6 @@ def main() -> None:
 
         layer = train_layer(train_vectors, train_labels, classes, args.epochs, args.lr)
         new_head = layer_to_head(layer, classes)
-        save_head(args.out / f"head_{surface}.bin", new_head)
 
         old_path = args.model_dir / f"head_{surface}.bin"
         old_head = load_head(old_path) if old_path.exists() else None
@@ -118,6 +159,12 @@ def main() -> None:
         old_missing = sorted(set(test_labels) - set(old_head.classes)) if old_head else sorted(set(test_labels))
         old_missing_examples = sum(label in old_missing for label in test_labels)
         new_ok, new_total = accuracy(new_head, test_vectors, test_labels)
+        new_head.metadata = evaluation_metadata(
+            new_head, test_vectors, test_labels, len(train_labels), args.seed
+        )
+        new_head.metadata["surface"] = surface
+        new_head.metadata["model_role"] = "held_out_evaluation_head"
+        save_head(args.out / f"head_{surface}.bin", new_head)
         observed_pairs = [(value, label) for value, label in zip(observed, test_labels) if value]
         observed_ok = sum(value == label for value, label in observed_pairs)
         predictions = [classes[index] for index in new_head.predict(test_vectors)]
@@ -150,7 +197,14 @@ def main() -> None:
         all_vectors = np.stack([vector for vector, _, _, _ in all_rows])
         all_labels = [label for _, label, _, _ in all_rows]
         final_layer = train_layer(all_vectors, all_labels, classes, args.epochs, args.lr)
-        save_head(args.out / "final_heads" / f"head_{surface}.bin", layer_to_head(final_layer, classes))
+        final_head = layer_to_head(final_layer, classes)
+        final_head.metadata = dict(new_head.metadata)
+        final_head.metadata.update({
+            "model_role": "final_head_trained_on_train_and_test",
+            "training_samples": len(all_labels),
+            "evaluation_note": "metrics are from the held-out head before final retraining",
+        })
+        save_head(args.out / "final_heads" / f"head_{surface}.bin", final_head)
 
     with (args.out / "comparison.tsv").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=REPORT_FIELDS, delimiter="\t")

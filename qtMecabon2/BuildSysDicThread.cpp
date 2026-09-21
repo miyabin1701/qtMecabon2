@@ -21,6 +21,8 @@
 #include <QSet>
 #include <QSaveFile>
 #include <QLockFile>
+#include <QHash>
+#include <algorithm>
 
 #ifdef Q_OS_WIN
 #  define WIN32_LEAN_AND_MEAN
@@ -416,6 +418,57 @@ static bool preprocessNeologdCsvs(const QString& neologdDir,
 // プリプロセス対象 CSV バックアップ／復元ユーティリティ
 // -----------------------------------------------------------------------
 
+// dirPath 直下にある手動CSVバックアップを、元CSVごとに最新1世代だけ残す。
+// 対象は「foo.csv.bak_*」「foo.csv.before_*.bak」など、.csv より後ろに
+// bak を含むファイルだけ。通常CSVや .removed 等は削除対象にしない。
+static void pruneOldCsvBackups(const QString& dirPath,
+                               SharedQueue<QString>* logQueue)
+{
+    QDir dir(dirPath);
+    if (!dir.exists()) return;
+
+    QHash<QString, QList<QFileInfo>> groups;
+    const QFileInfoList files = dir.entryInfoList(QDir::Files | QDir::NoSymLinks);
+    for (const QFileInfo& fi : files) {
+        const QString lowerName = fi.fileName().toLower();
+        const int csvEnd = lowerName.indexOf(QStringLiteral(".csv"));
+        if (csvEnd < 0) continue;
+
+        const int suffixStart = csvEnd + 4;
+        const QString suffix = lowerName.mid(suffixStart);
+        if (!suffix.contains(QStringLiteral("bak"))) continue;
+
+        const QString originalName = lowerName.left(suffixStart);
+        groups[originalName].append(fi);
+    }
+
+    int removed = 0;
+    int failed = 0;
+    for (auto it = groups.begin(); it != groups.end(); ++it) {
+        QList<QFileInfo>& backups = it.value();
+        if (backups.size() <= 1) continue;
+
+        std::sort(backups.begin(), backups.end(), [](const QFileInfo& a, const QFileInfo& b) {
+            if (a.lastModified() != b.lastModified())
+                return a.lastModified() > b.lastModified();
+            return a.fileName() > b.fileName();
+        });
+
+        // backups[0] が最新。削除に失敗しても最新ファイルは必ず保持する。
+        for (qsizetype i = 1; i < backups.size(); ++i) {
+            if (QFile::remove(backups[i].absoluteFilePath()))
+                ++removed;
+            else
+                ++failed;
+        }
+    }
+
+    if (logQueue && removed > 0)
+        logQueue->push(QString("🗑 古いCSVバックアップ削除: %1 ファイル（各CSVの最新1世代を保持）").arg(removed));
+    if (logQueue && failed > 0)
+        logQueue->push(QString("⚠ 古いCSVバックアップの削除失敗: %1 ファイル").arg(failed));
+}
+
 // seedDir 内のプリプロセス対象 CSV を backupDir にコピー
 static bool backupSeedCsvs(const QString& seedDir,
                             const QString& backupDir,
@@ -722,6 +775,130 @@ static bool applyMatrixAdjustments(
     }
 
     if (logQueue) logQueue->push("✅ matrix.def 補正完了");
+    return true;
+}
+
+// -----------------------------------------------------------------------
+// MeCab 単語コストの表層・読み限定補正
+// -----------------------------------------------------------------------
+
+// seed/word_cost_adjust.def（タブ区切り: surface TAB reading TAB delta）を読み込み、
+// dict-gen が生成した outDir/*.csv のうち表層と読みが完全一致する行だけを補正する。
+// *.wordcost.orig を基準に毎回再生成するため、最終インデックスだけを再実行しても二重適用しない。
+static bool applyWordCostAdjustments(
+    const QString& seedDir,
+    const QString& outDir,
+    SharedQueue<QString>* logQueue)
+{
+    const QString adjustPath = seedDir + "/word_cost_adjust.def";
+    if (!QFile::exists(adjustPath)) return true;
+
+    struct Rule { QString surface; QString reading; int delta = 0; int matches = 0; };
+    QVector<Rule> rules;
+    QSet<QString> seen;
+    QFile defFile(adjustPath);
+    if (!defFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        if (logQueue) logQueue->push("❌ word_cost_adjust.def を開けません: " + adjustPath);
+        return false;
+    }
+    QTextStream defStream(&defFile);
+    defStream.setEncoding(QStringConverter::Utf8);
+    int lineNo = 0;
+    while (!defStream.atEnd()) {
+        ++lineNo;
+        const QString line = defStream.readLine().trimmed();
+        if (line.isEmpty() || line.startsWith('#')) continue;
+        const QStringList parts = line.split('\t');
+        bool deltaOk = false;
+        const int delta = parts.size() >= 3 ? parts[2].trimmed().toInt(&deltaOk) : 0;
+        const QString surface = parts.value(0).trimmed();
+        const QString reading = parts.value(1).trimmed();
+        if (parts.size() != 3 || surface.isEmpty() || reading.isEmpty() || !deltaOk) {
+            if (logQueue) logQueue->push(QString("❌ word_cost_adjust.def:%1 書式エラー").arg(lineNo));
+            return false;
+        }
+        const QString key = surface + QChar(0x001f) + reading;
+        if (seen.contains(key)) {
+            if (logQueue) logQueue->push(QString("❌ word_cost_adjust.def:%1 重複ルール: %2/%3")
+                                         .arg(lineNo).arg(surface, reading));
+            return false;
+        }
+        seen.insert(key);
+        rules.append({ surface, reading, delta, 0 });
+    }
+    if (rules.isEmpty()) return true;
+
+    const QFileInfoList csvFiles = QDir(outDir).entryInfoList({ "*.csv" }, QDir::Files, QDir::Name);
+    int changedFiles = 0;
+    int changedRows = 0;
+    for (const QFileInfo& info : csvFiles) {
+        const QString csvPath = info.absoluteFilePath();
+        const QString originalPath = csvPath + ".wordcost.orig";
+        const bool hasOriginal = QFile::exists(originalPath);
+        QFile originalFile(hasOriginal ? originalPath : csvPath);
+        if (!originalFile.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+        QTextStream originalStream(&originalFile);
+        originalStream.setEncoding(QStringConverter::Utf8);
+        QStringList outputLines;
+        int fileMatches = 0;
+        while (!originalStream.atEnd()) {
+            QString line = originalStream.readLine();
+            for (Rule& rule : rules) {
+                if (!line.startsWith(rule.surface + ',')) continue;
+                QStringList fields = line.split(',', Qt::KeepEmptyParts);
+                // surface,left-id,right-id,cost,品詞...,base,reading,pron,...
+                if (fields.size() < 12 || fields[0] != rule.surface || fields[11] != rule.reading) continue;
+                bool costOk = false;
+                const int oldCost = fields[3].toInt(&costOk);
+                if (!costOk) continue;
+                fields[3] = QString::number(qBound(-32768, oldCost + rule.delta, 32767));
+                line = fields.join(',');
+                ++rule.matches;
+                ++changedRows;
+                ++fileMatches;
+                break;
+            }
+            outputLines.append(line);
+        }
+        originalFile.close();
+
+        if (fileMatches == 0) continue;
+        if (!hasOriginal && !QFile::copy(csvPath, originalPath)) {
+            if (logQueue) logQueue->push("❌ 単語コスト基準CSVの保存失敗: " + info.fileName());
+            return false;
+        }
+
+        QString newText = outputLines.join('\n') + '\n';
+        QFile currentFile(csvPath);
+        QByteArray currentBytes;
+        if (currentFile.open(QIODevice::ReadOnly)) currentBytes = currentFile.readAll();
+        currentFile.close(); // Windowsでは開いたままだとQSaveFile::commitの置換が失敗する
+        const QByteArray newBytes = newText.toUtf8();
+        if (currentBytes == newBytes) continue;
+
+        QSaveFile saveFile(csvPath);
+        if (!saveFile.open(QIODevice::WriteOnly) || saveFile.write(newBytes) != newBytes.size()
+            || !saveFile.commit()) {
+            if (logQueue) logQueue->push("❌ 単語コスト補正CSVの書き込み失敗: " + info.fileName());
+            return false;
+        }
+        ++changedFiles;
+    }
+
+    for (const Rule& rule : rules) {
+        if (rule.matches == 0) {
+            if (logQueue) logQueue->push(QString("❌ 単語コスト補正対象なし: %1/%2")
+                                         .arg(rule.surface, rule.reading));
+            return false;
+        }
+        if (logQueue) logQueue->push(QString("🔧 単語コスト: %1/%2 %3 (%4行)")
+                                     .arg(rule.surface, rule.reading)
+                                     .arg(rule.delta >= 0 ? "+" + QString::number(rule.delta)
+                                                          : QString::number(rule.delta))
+                                     .arg(rule.matches));
+    }
+    if (logQueue) logQueue->push(QString("✅ 単語コスト補正完了: %1行 / %2ファイル更新")
+                                 .arg(changedRows).arg(changedFiles));
     return true;
 }
 
@@ -1039,16 +1216,25 @@ bool isDictRebuildRequired()
     if (!seedDirCheck.exists() || seedDirCheck.entryInfoList({ "*.csv" }, QDir::Files).isEmpty())
         return false;
 
-    // CSV・コーパスが sys.dic より新しければリビルド必要
-    QStringList inputs = { seedDir + "/*.csv", seedDir + "/matrix_adjust.def" };
+    // 通常のCSV・コーパスが sys.dic より新しければリビルド必要。
+    // ai_output_dict.csv と autocorpus*.txt は、読み上げや誤読レポート確認中に
+    // 自動追記される蓄積ファイルである。これらを起動時チェックへ含めると、
+    // 正常な自動収集のたびに毎回ビルドを要求してしまうため通知対象から外す。
+    // 手動で辞書ビルドした際の取り込み・学習対象からは外していない。
+    QStringList inputs = { seedDir + "/matrix_adjust.def" };
+    for (const QFileInfo& fi : QDir(seedDir).entryInfoList({ "*.csv" }, QDir::Files)) {
+        if (fi.fileName().compare(QStringLiteral("ai_output_dict.csv"), Qt::CaseInsensitive) != 0)
+            inputs.append(fi.absoluteFilePath());
+    }
     // corpus_large が存在する場合、実行時は corpus のコスト学習をスキップする（run() 内の
     // corpusLargeDone 分岐と同じ判定）ため、チェック対象も実際に使われる方だけに合わせる。
     if (QFile::exists(seedDir + "/corpus_large"))
         inputs << (seedDir + "/corpus_large");
     else
         inputs << (seedDir + "/corpus");
-    // mycorpus*.txt を全部対象に（glob方式）
-	for (const QFileInfo& fi : QDir(seedDir).entryInfoList({ "mycorpus*.txt", "autocorpus*.txt" }, QDir::Files))
+    // 手動管理の mycorpus*.txt は全部対象にする。自動蓄積の autocorpus*.txt は
+    // 上記方針により起動時通知から除外する。
+	for (const QFileInfo& fi : QDir(seedDir).entryInfoList({ "mycorpus*.txt" }, QDir::Files))
         inputs.append(fi.absoluteFilePath());
     return isRebuildRequired(inputs, { outDir + "/sys.dic", outDir + "/matrix.bin" });
 }
@@ -1179,6 +1365,10 @@ void BuildSysDicThread::run() {
     drainLog();
     auto csvRestoreGuard = qScopeGuard([&]() {
         restoreSeedCsvs(csvBackupDir, seedDir, &localLog);
+        // 一時バックアップの復元・削除が完了してから、手動バックアップを整理する。
+        // seed と final の双方で、元CSVごとに最新1世代だけを残す。
+        pruneOldCsvBackups(seedDir, &localLog);
+        pruneOldCsvBackups(outDir, &localLog);
         QString m;
         while (localLog.tryPop(m, 0))
             emit logMessage(m.trimmed());
@@ -1765,6 +1955,18 @@ void BuildSysDicThread::run() {
 		}
 		// 新しい matrix.def が生成されたので .orig を削除（次回補正で再バックアップ）
 		QFile::remove(outDir + "/matrix.def.orig");
+		// 新しい辞書CSVが生成されたので、単語コスト補正の基準バックアップも更新する。
+		for (const QFileInfo& fi : QDir(outDir).entryInfoList({ "*.wordcost.orig" }, QDir::Files))
+			QFile::remove(fi.absoluteFilePath());
+	}
+    drainLog();
+
+	emit logMessage("🔧 表層限定の単語コスト補正中...");
+	if (!applyWordCostAdjustments(seedDir, outDir, &logQueue)) {
+        drainLog();
+		emit logMessage("❌ 単語コスト補正に失敗しました");
+		emit buildFinished(false);
+		return;
 	}
     drainLog();
 
@@ -1779,12 +1981,14 @@ void BuildSysDicThread::run() {
     drainLog();
 
 	// 最終インデックス: seed ファイルまたは matrix_adjust.def が更新されていれば再実行
-	const bool adjustNewer = QFile::exists(seedDir + "/matrix_adjust.def") &&
+	const bool matrixAdjustNewer = QFile::exists(seedDir + "/matrix_adjust.def") &&
 	    isRebuildRequired({ seedDir + "/matrix_adjust.def" }, { outDir + "/matrix.bin" }, nullptr);
+	const bool wordAdjustNewer = QFile::exists(seedDir + "/word_cost_adjust.def") &&
+	    isRebuildRequired({ seedDir + "/word_cost_adjust.def" }, { outDir + "/sys.dic" }, nullptr);
 	// char.def / unk.def の変更でも最終インデックスを再実行する（CSV 未変更でも反映させるため）
 	const bool charDefNewer = isRebuildRequired({ outDir + "/char.def", outDir + "/unk.def" },
 	                                             { outDir + "/char.bin" }, nullptr);
-	if (adjustNewer || charDefNewer || isRebuildRequired({ seedDir+"/*.csv", seedDir+"/matrix.def", seedDir+"/model" }, { outDir+"/sys.dic", outDir+"/matrix.bin", outDir+"/char.bin" }, &localLog)) {
+	if (matrixAdjustNewer || wordAdjustNewer || charDefNewer || isRebuildRequired({ seedDir+"/*.csv", seedDir+"/matrix.def", seedDir+"/model" }, { outDir+"/sys.dic", outDir+"/matrix.bin", outDir+"/char.bin" }, &localLog)) {
         drainLog();
 		emit logMessage("=== 最終インデックス更新 ===");
 

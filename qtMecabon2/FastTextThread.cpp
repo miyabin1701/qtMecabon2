@@ -225,7 +225,8 @@ static QString reinsertAccentMarkers(const QString& rawKana, const QString& corr
         }
         if (singleMatched) continue;
         // 複数トークンにまたがる場合（例: "イタダキ タイト" → "イタダ_キタイト"）
-        for (int ti = 0; ti < corrTokens.size(); ++ti) {
+        bool multiMatched = false;
+        for (int ti = 0; ti < corrTokens.size() && !multiMatched; ++ti) {
             if (consumed[ti]) continue;
             QString joined, joinedNorm;
             int tj = ti;
@@ -241,9 +242,56 @@ static QString reinsertAccentMarkers(const QString& rawKana, const QString& corr
                         consumed.removeAt(k);
                         if (!surfacesLocal.isEmpty()) surfacesLocal.removeAt(k);
                     }
+                    multiMatched = true;
                     break;
                 }
                 if (joinedNorm.length() >= stripped.length()) break;
+                ++tj;
+            }
+        }
+        if (multiMatched) continue;
+
+        // 読み補正が1文字だけの場合（例: VoiceVox=ナニドメカ、補正後=ナンドメカ）は
+        // 完全一致しないが、同じアクセント句のまま扱うべき。連続トークンを結合した
+        // 正規化文字列が同長・1文字差なら、VoiceVoxのマーカー位置だけを補正後文字列へ
+        // 移植する。これを行わないと辞書フォールバックが「ナ'ン ドメ'カ」のように
+        // トークンごとの別アクセント句へ分裂させる。
+        bool oneKanaMatched = false;
+        for (int ti = 0; ti < corrTokens.size() && !oneKanaMatched; ++ti) {
+            if (consumed[ti]) continue;
+            QString joined, joinedNorm;
+            int tj = ti;
+            while (tj < corrTokens.size()) {
+                joined += corrTokens[tj];
+                joinedNorm += corrTokensNorm[tj];
+                if (joinedNorm.length() == stripped.length()) {
+                    int differences = 0;
+                    for (int ci = 0; ci < stripped.length(); ++ci) {
+                        if (joinedNorm.at(ci) != stripped.at(ci)) ++differences;
+                    }
+                    if (differences == 1 && joined.length() == stripped.length()) {
+                        QString marked;
+                        int correctedIndex = 0;
+                        for (const QChar ch : rawTok) {
+                            if (ch == QLatin1Char('_') || ch == QLatin1Char('\'')) {
+                                marked += ch;
+                            } else if (correctedIndex < joined.length()) {
+                                marked += joined.at(correctedIndex++);
+                            }
+                        }
+                        corrTokens[ti] = marked;
+                        consumed[ti] = true;
+                        for (int k = tj; k > ti; --k) {
+                            corrTokens.removeAt(k);
+                            corrTokensNorm.removeAt(k);
+                            consumed.removeAt(k);
+                            if (!surfacesLocal.isEmpty()) surfacesLocal.removeAt(k);
+                        }
+                        oneKanaMatched = true;
+                    }
+                    break;
+                }
+                if (joinedNorm.length() > stripped.length()) break;
                 ++tj;
             }
         }
@@ -519,6 +567,54 @@ bool retcode = false;
                     continue;
                 }
                 QString dbReading = g_dbResultMap.lookup(entry.chunkId, i);
+                // 補正生成側で防いだ結果が間に合わない場合や、古い結果が残る経路への
+                // 最終安全弁。元のMeCab読みがシャなら「者」は人・職業等の接尾成分なので、
+                // 文脈非依存の既定値モノで上書きしない。
+                const bool isPersonSuffixSha = surfaces[i] == QStringLiteral("者")
+                    && dbReading == QStringLiteral("モノ")
+                    && i < mecabKanas.size()
+                    && mecabKanas[i] == QStringLiteral("シャ");
+                if (isPersonSuffixSha) {
+                    qDebug() << "[FastTextThread] DB補正skip(接尾の者=シャ):" << surfaces[i];
+                    if (ProfileManager::instance().settings().other.showReadingLog)
+                        logQueue.push(QString("  DB補正skip: %1 %2→モノ(接尾の者=シャ)")
+                            .arg(surfaces[i], mecabKanas[i]));
+                    continue;
+                }
+                // 漢字語に続く「車」をMeCabが「シャ」と解析した場合は、複合語の接尾成分。
+                // 文脈非依存の既定値「クルマ」で上書きすると、荷馬 車（ニウマ シャ）等を
+                // さらに「ニウマ クルマ」へ壊すため、MeCabの「シャ」を維持する。
+                const bool isCompoundSha = surfaces[i] == QStringLiteral("車")
+                    && dbReading == QStringLiteral("クルマ")
+                    && i > 0
+                    && reKanji.match(surfaces[i - 1]).hasMatch()
+                    && i < mecabKanas.size()
+                    && mecabKanas[i] == QStringLiteral("シャ");
+                if (isCompoundSha) {
+                    qDebug() << "[FastTextThread] DB補正skip(複合語の車=シャ):"
+                             << surfaces[i - 1] << surfaces[i];
+                    if (ProfileManager::instance().settings().other.showReadingLog)
+                        logQueue.push(QString("  DB補正skip: %1 %2→クルマ(複合語の車=シャ)")
+                            .arg(surfaces[i], mecabKanas[i]));
+                    continue;
+                }
+                // 漢字語に続く「種」をMeCabが「シュ」と解析した場合は種類を表す接尾成分。
+                // 文脈非依存の既定値「タネ」で上書きすると「人間 種」等を壊すため、
+                // MeCabの「シュ」を維持する。単独の種やMeCabがタネとした用法には影響しない。
+                const bool isCompoundShu = surfaces[i] == QStringLiteral("種")
+                    && dbReading == QStringLiteral("タネ")
+                    && i > 0
+                    && reKanji.match(surfaces[i - 1]).hasMatch()
+                    && i < mecabKanas.size()
+                    && mecabKanas[i] == QStringLiteral("シュ");
+                if (isCompoundShu) {
+                    qDebug() << "[FastTextThread] DB補正skip(複合語の種=シュ):"
+                             << surfaces[i - 1] << surfaces[i];
+                    if (ProfileManager::instance().settings().other.showReadingLog)
+                        logQueue.push(QString("  DB補正skip: %1 %2→タネ(複合語の種=シュ)")
+                            .arg(surfaces[i], mecabKanas[i]));
+                    continue;
+                }
                 if (!dbReading.isEmpty()) {
                     correctedSurfaces[i] = dbReading;
                     corrected[i] = true;

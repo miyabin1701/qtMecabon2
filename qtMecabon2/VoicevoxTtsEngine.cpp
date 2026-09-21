@@ -200,6 +200,7 @@ bool VoiceVoxTtsEngine::synthesize(const QString& text, QString& vvoxKana, QByte
 #include <QJsonArray>
 #include <QDebug>
 #include <QRegularExpression>
+#include <utility>
 #include "Globals.h"
 
 VoiceVoxTtsEngine::VoiceVoxTtsEngine() {
@@ -317,6 +318,20 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
     // AquesTalk風記法はアクセント句区切りに "/" を使う（スペース非対応）。
     QString kana = kanaText.trimmed();
     kana.replace(QRegularExpression("\\s+"), QStringLiteral("/"));
+
+    // 小書き母音が単独アクセント句になるとVoiceVoxのkanaパーサーが
+    // result=13を返す（例: "/ァ'/", "/ェ'"）。句内の「ファ」「シェ」等は
+    // 正しい複合モーラなので触らず、マーカーを除く本文が1文字だけの句に限定して
+    // 通常サイズへ直す。
+    static const std::pair<QChar, QChar> standaloneSmallVowels[] = {
+        {u'ァ', u'ア'}, {u'ィ', u'イ'}, {u'ゥ', u'ウ'},
+        {u'ェ', u'エ'}, {u'ォ', u'オ'},
+    };
+    for (const auto& vowel : standaloneSmallVowels) {
+        const QString pattern = QStringLiteral("(^|/)(_?)%1(')(?=/|$)").arg(vowel.first);
+        const QString replacement = QStringLiteral("\\1\\2%1\\3").arg(vowel.second);
+        kana.replace(QRegularExpression(pattern), replacement);
+    }
 
     QByteArray kanaUtf8 = kana.toUtf8();
     char* queryJson = nullptr;

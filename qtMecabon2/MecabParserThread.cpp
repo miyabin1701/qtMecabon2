@@ -1161,15 +1161,38 @@ void MecabParserThread::run()
 				}
 			}
 
-			// 歳=トシ（一般名詞用法）→ サイ（前トークンが数詞の場合: 三十歳・二歳等）
-			if (surface == "歳" && kana == "トシ") {
+			// 「お歳」は敬語接頭辞＋一般名詞でオトシ。MeCabが歳=サイを選んでもトシへ戻す。
+			// 数詞＋歳（三十歳・二歳等）は従来どおりサイ。
+			if (surface == "歳") {
 				const mecab_node_t* prev = n->prev;
-				if (prev && prev->length > 0) {
+				if (prev && prev->surface && prev->length > 0) {
+					const QString prevSurface3 = QString::fromUtf8(prev->surface, prev->length);
 					QString prevFeature3 = QString::fromUtf8(prev->feature);
 					QString prevPos3a = prevFeature3.section(',', 0, 0);
 					QString prevPos3b = prevFeature3.section(',', 1, 1);
-					if (prevPos3a == "名詞" && prevPos3b == "数")
+					if (prevSurface3 == QStringLiteral("お"))
+						kana = QStringLiteral("トシ");
+					else if (kana == QStringLiteral("トシ") && prevPos3a == "名詞" && prevPos3b == "数")
 						kana = "サイ";
+				}
+			}
+
+			// 「街にいる間中」「冬の間中」「その間中」は期間全体を表すアイダジュウ。
+			// 辞書には姓・地名の「間中=マナカ」も正規登録されているため無効化せず、
+			// 直前が動詞・助動詞、「の」、または指示連体詞の場合だけ期間用法へ補正する。
+			if (surface == QStringLiteral("間中")) {
+				const mecab_node_t* prev = n->prev;
+				if (prev && prev->surface && prev->length > 0) {
+					const QString prevSurface = QString::fromUtf8(prev->surface, prev->length);
+					const QString prevFeature = prev->feature ? QString::fromUtf8(prev->feature) : QString();
+					const QString prevPos = prevFeature.section(',', 0, 0);
+					const bool durationContext = prevPos == QStringLiteral("動詞")
+					    || prevPos == QStringLiteral("助動詞")
+					    || prevSurface == QStringLiteral("の")
+					    || prevSurface == QStringLiteral("その")
+					    || prevSurface == QStringLiteral("この")
+					    || prevSurface == QStringLiteral("あの");
+					if (durationContext) kana = QStringLiteral("アイダジュウ");
 				}
 			}
 
@@ -1238,6 +1261,50 @@ void MecabParserThread::run()
 						}
 					}
 				}
+			}
+
+			// 「何＋助数詞」はナニではなくナン（何度目→ナンドメ等）。
+			// ContextReadingDbにも同趣旨の条件があるが、Juman++結合処理や非同期補正を
+			// 経由しない経路でも確実に適用されるよう、MeCabの品詞構造が確定した
+			// この段階で補正する。表記だけではなく接尾・助数詞POSに限定する。
+			if (surface == "何" && n->next && n->next->surface && n->next->length > 0) {
+				QString nextFeat = n->next->feature ? QString::fromUtf8(n->next->feature) : QString();
+				if (nextFeat.startsWith(QStringLiteral("名詞,接尾,助数詞,"))) {
+					kana = "ナン";
+				}
+			}
+
+			// 接頭的な「実＋名詞」はジツ（実年齢、実店舗、実時間、実世界等）。
+			// cost-train後に果実を表す名詞読み「ミ」が選ばれる場合があるため、
+			// 次ノードが名詞（数詞を除く）なら限定補正する。
+			// 「魔法の実ガチャ」「椎の実型」のような「の＋実」は果実の実なのでミを維持する。
+			// 単独の「実」、実＋助詞、実＋数詞にも影響させない。
+			if (surface == QStringLiteral("実") && n->next
+			    && n->next->surface && n->next->length > 0 && n->next->feature) {
+				const QString nextSurface = QString::fromUtf8(n->next->surface, n->next->length);
+				const QString nextFeature = QString::fromUtf8(n->next->feature);
+				const bool nextIsNonNumericNoun = nextFeature.section(',', 0, 0) == QStringLiteral("名詞")
+				    && nextFeature.section(',', 1, 1) != QStringLiteral("数");
+				const mecab_node_t* prevN = n->prev;
+				const bool followsNo = prevN && prevN->surface && prevN->length > 0
+				    && QString::fromUtf8(prevN->surface, prevN->length) == QStringLiteral("の");
+				if (nextIsNonNumericNoun && !followsNo) {
+					// 「実食」は一般に促音化してジッショク。
+					kana = (nextSurface == QStringLiteral("食"))
+					    ? QStringLiteral("ジッ") : QStringLiteral("ジツ");
+				}
+			}
+
+			// 「命を取る／取られる」の命は生命を表す「イノチ」。
+			// 「領主の命を受ける」「命に背く」など命令を表す正規の「メイ」は維持するため、
+			// 直後が「を」、その次の動詞の基本形が「取る」の場合だけ補正する。
+			if (surface == QStringLiteral("命") && n->next && n->next->next
+			    && n->next->surface && n->next->length > 0
+			    && QString::fromUtf8(n->next->surface, n->next->length) == QStringLiteral("を")
+			    && n->next->next->feature) {
+				const QString takeFeature = QString::fromUtf8(n->next->next->feature);
+				if (takeFeature.section(',', 6, 6) == QStringLiteral("取る"))
+					kana = QStringLiteral("イノチ");
 			}
 
 			// 何歩 → ナンポ（半濁音化）。
@@ -1340,6 +1407,73 @@ void MecabParserThread::run()
 					if (nextSurface == "が") {
 						kana = "ホウ";
 					}
+				}
+			}
+
+			// 荷馬車は「ニバシャ」。辞書に一語登録していても学習後コストにより
+			// 「荷馬(ニウマ) / 車(シャ)」が選ばれる場合があるため、分割結果も結合する。
+			// 荷馬単独の正規読み「ニウマ」は、直後が車でない場合には維持する。
+			if (surface == QStringLiteral("荷馬") && n->next
+				&& n->next->surface && n->next->length > 0
+				&& QString::fromUtf8(n->next->surface, n->next->length) == QStringLiteral("車")) {
+				surface = QStringLiteral("荷馬車");
+				baseForm = surface;
+				kana = QStringLiteral("ニバシャ");
+				n = n->next; // 「車」ノードを吸収し、for更新でその次へ進む
+			}
+
+			// 「何者」は「ナニモノ」。辞書には一語で登録されていても、学習後コストにより
+			// 「何(ナン) / 者(シャ)」の分割経路が優先される場合があるため結合する。
+			// 空白を含まない原文をMeCabが隣接2ノードへ分けた場合だけなので、助数詞的な
+			// 「何＋者」の別用法を新たに巻き込むことはない。
+			if (surface == QStringLiteral("何") && n->next
+				&& n->next->surface && n->next->length > 0
+				&& QString::fromUtf8(n->next->surface, n->next->length) == QStringLiteral("者")) {
+				surface = QStringLiteral("何者");
+				baseForm = surface;
+				kana = QStringLiteral("ナニモノ");
+				n = n->next; // 「者」ノードを吸収し、for更新でその次へ進む
+			}
+
+			// 「一方的」が「一(イチ) / 方(カタ) / 的(テキ)」へ分割された場合、
+			// 辞書登録済みの「一方=イッポウ」として最初の2ノードを結合する。
+			// 後続が「的」の場合だけに限定し、別用法の「一」「方」には影響させない。
+			if (surface == QStringLiteral("一") && n->next && n->next->next
+				&& n->next->surface && n->next->length > 0
+				&& n->next->next->surface && n->next->next->length > 0
+				&& QString::fromUtf8(n->next->surface, n->next->length) == QStringLiteral("方")
+				&& QString::fromUtf8(n->next->next->surface, n->next->next->length) == QStringLiteral("的")) {
+				surface = QStringLiteral("一方");
+				baseForm = surface;
+				kana = QStringLiteral("イッポウ");
+				n = n->next; // 「方」ノードを吸収し、「的」は次の反復で通常処理する
+			}
+
+			// 「四方から」などの四方は「シホウ」。学習コストにより
+			// 「四(ヨン) / 方(ホウ)」が選ばれても、一語として結合する。
+			// 接尾語の「方(カタ／ガタ)」は対象にせず、非自立・一般の方だけを吸収する。
+			if (surface == QStringLiteral("四") && n->next
+				&& n->next->surface && n->next->length > 0
+				&& QString::fromUtf8(n->next->surface, n->next->length) == QStringLiteral("方")
+				&& n->next->feature) {
+				const QString nextFeature = QString::fromUtf8(n->next->feature);
+				if (nextFeature.startsWith(QStringLiteral("名詞,非自立,一般,"))) {
+					surface = QStringLiteral("四方");
+					baseForm = surface;
+					kana = QStringLiteral("シホウ");
+					n = n->next; // 「方」ノードを吸収し、for更新でその次へ進む
+				}
+			}
+
+			// 人名・代名詞・一般名詞などの直後に独立して現れる「達」は複数接尾語の「タチ」。
+			// 辞書コストにより人名「達=イタル」が選ばれる場合だけ補正し、
+			// 「伊達」「上達」など一語として解析される語には影響させない。
+			if (surface == QStringLiteral("達") && kana == QStringLiteral("イタル")) {
+				const mecab_node_t* prev = n->prev;
+				if (prev && prev->feature) {
+					const QString prevFeature = QString::fromUtf8(prev->feature);
+					if (prevFeature.startsWith(QStringLiteral("名詞,")))
+						kana = QStringLiteral("タチ");
 				}
 			}
 
