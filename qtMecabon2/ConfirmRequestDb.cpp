@@ -258,7 +258,16 @@ bool ConfirmRequestDb::registerForceConfirm(const VocabEntry& entry,
 {
     if (!open()) return false;
 
-    // セッション内dedupは呼び出し側(analysisthread)のQSetで行う。DB側はそのまま挿入。
+    // セッション内dedupに加え、過去セッションの完全同一例も再登録しない。
+    // status=2で確認済みにした旧字体・ルビ由来の例が、再起動後に同じ内容で
+    // 未確認へ戻る問題を防ぐ。異なる文脈はreadings_jsonが異なるため保持される。
+    QSqlQuery check(db_);
+    check.prepare("SELECT 1 FROM unconfirmed_word WHERE originalWord = ? AND readings_json = ? LIMIT 1");
+    check.addBindValue(entry.kanji);
+    check.addBindValue(readingsJson);
+    if (check.exec() && check.next())
+        return true;
+
     QSqlQuery query(db_);
     query.prepare(R"SQL(
         INSERT INTO unconfirmed_word (status, idoriginalSentence, originalWord, correctedReading, readings_json)

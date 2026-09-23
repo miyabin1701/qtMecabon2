@@ -570,10 +570,18 @@ bool retcode = false;
                 // 補正生成側で防いだ結果が間に合わない場合や、古い結果が残る経路への
                 // 最終安全弁。元のMeCab読みがシャなら「者」は人・職業等の接尾成分なので、
                 // 文脈非依存の既定値モノで上書きしない。
+                static const QSet<QString> monoPersonPrev = {
+                    QStringLiteral("強き"), QStringLiteral("よそ"),
+                    QStringLiteral("人気"), QStringLiteral("親不孝")
+                };
+                const QString personPrev = i > 0 ? surfaces[i - 1] : QString();
+                const bool isVerifiedMonoPerson = surfaces[i] == QStringLiteral("者")
+                    && monoPersonPrev.contains(personPrev);
                 const bool isPersonSuffixSha = surfaces[i] == QStringLiteral("者")
                     && dbReading == QStringLiteral("モノ")
                     && i < mecabKanas.size()
-                    && mecabKanas[i] == QStringLiteral("シャ");
+                    && mecabKanas[i] == QStringLiteral("シャ")
+                    && !isVerifiedMonoPerson;
                 if (isPersonSuffixSha) {
                     qDebug() << "[FastTextThread] DB補正skip(接尾の者=シャ):" << surfaces[i];
                     if (ProfileManager::instance().settings().other.showReadingLog)
@@ -612,6 +620,21 @@ bool retcode = false;
                              << surfaces[i - 1] << surfaces[i];
                     if (ProfileManager::instance().settings().other.showReadingLog)
                         logQueue.push(QString("  DB補正skip: %1 %2→タネ(複合語の種=シュ)")
+                            .arg(surfaces[i], mecabKanas[i]));
+                    continue;
+                }
+                // 生成側と同じ「空が」の最終安全弁。並行処理のタイミング差や
+                // 古いBERT結果が残る経路でも、正しいソラをカラへ上書きしない。
+                const bool isSkySubject = surfaces[i] == QStringLiteral("空")
+                    && dbReading == QStringLiteral("カラ")
+                    && i + 1 < surfaces.size()
+                    && surfaces[i + 1] == QStringLiteral("が")
+                    && i < mecabKanas.size()
+                    && mecabKanas[i] == QStringLiteral("ソラ");
+                if (isSkySubject) {
+                    qDebug() << "[FastTextThread] DB補正skip(空が=ソラ):" << surfaces[i];
+                    if (ProfileManager::instance().settings().other.showReadingLog)
+                        logQueue.push(QString("  DB補正skip: %1 %2→カラ(空が=ソラ)")
                             .arg(surfaces[i], mecabKanas[i]));
                     continue;
                 }

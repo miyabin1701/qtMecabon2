@@ -738,8 +738,12 @@ QString KanaConverter::convertNumericText(const QString& originalText)
                     // 「七分丈」等は仕立て用語（分丈=ブタケ、時間の分/フンとは別語）のため、
                     // 直後が「丈」の場合は機械変換せずMeCabの通常解析（ContextReadingDb含む）に委ねる。
                     // 除外しないと「七分」がここでフンに機械変換され、丈と分離できなくなる。
+                    // 「八分目」も割合を表すハチブンメであり、時間のハップンではない。
+                    // 辞書には「八分目」「腹八分目」が登録済みなので、目の直前も保護する。
                     const QRegularExpression reBunNotTake(
-                        QRegularExpression::escape(pattern) + QStringLiteral(u"(?!丈)"));
+                        QRegularExpression::escape(pattern)
+                        + (kd.kanji == u'八' ? QStringLiteral(u"(?![丈目])")
+                                             : QStringLiteral(u"(?!丈)")));
                     result.replace(reBunNotTake, replacement);
                 } else {
                     result.replace(pattern, replacement);

@@ -9,6 +9,7 @@
 #include "profilemanager.h"
 #include "BertHomographPredictor.h"
 #include <QRegularExpression>
+#include <QSet>
 #include <QDebug>
 #include <windows.h>
 
@@ -107,6 +108,23 @@ void DbLookupThread::run()
             // posidは辞書・分割経路によって接尾辞扱いにならない場合があるため、
             // MeCabが選んだ元読みそのものを基準にする。「その者」等で元読みが
             // モノなら保護されず、目撃者・従事者等のシャだけが保護される。
+            // MeCabは一部の「～者」を機械的にシャへ寄せる。実例で誤読を確認した
+            // 語だけはモノを優先し、それ以外の目撃者・従事者等は従来どおり守る。
+            static const QSet<QString> monoPersonPrev = {
+                QStringLiteral("強き"), QStringLiteral("よそ"),
+                QStringLiteral("人気"), QStringLiteral("親不孝")
+            };
+            const bool forceMonoPerson = surface == QStringLiteral("者")
+                && (monoPersonPrev.contains(prev1) || monoPersonPrev.contains(basePrev1));
+            if (forceMonoPerson) {
+                g_dbResultMap.insert(entry.chunkId, i, QStringLiteral("モノ"));
+                qDebug() << "[DbLookupThread] force 者=モノ:" << prev1 << surface;
+                if (bertPredictor && bertPredictor->isRegistered(surface)
+                    && bertResultIdx < bertResults.size()
+                    && bertResults[bertResultIdx].surface == surface)
+                    ++bertResultIdx;
+                continue;
+            }
             const bool preserveShaSuffix = surface == QStringLiteral("者")
                 && originalReading == QStringLiteral("シャ");
             // 週＋間など、辞書が接尾語として解析したカンだけを保護する。
@@ -118,7 +136,16 @@ void DbLookupThread::run()
             // 最後尾を表す用法はMeCab自身がシンガリを選ぶため、その場合は保護しない。
             const bool preserveDonoHonorific = surface == QStringLiteral("殿")
                 && originalReading == QStringLiteral("ドノ");
-            if (preserveShaSuffix || preserveKanSuffix || preserveDonoHonorific) {
+            // 「空がある／空が広がる」等で、MeCabが天を表すソラを正しく選んで
+            // いる場合は、BERTのカラ判定で逆補正しない。「箱を空にする」等は
+            // 次助詞が「が」ではなく、MeCab元読みも通常カラなので対象外。
+            const QString next1 = i + 1 < n ? surfaces.value(i + 1) : QString();
+            const QString baseNext1 = i + 1 < bases.size() ? bases.value(i + 1) : QString();
+            const bool preserveSoraSubject = surface == QStringLiteral("空")
+                && originalReading == QStringLiteral("ソラ")
+                && (next1 == QStringLiteral("が") || baseNext1 == QStringLiteral("が"));
+            if (preserveShaSuffix || preserveKanSuffix || preserveDonoHonorific
+                || preserveSoraSubject) {
                 qDebug() << "[DbLookupThread] preserve suffix reading:" << surface
                          << "->" << originalReading;
                 if (bertPredictor && bertPredictor->isRegistered(surface)
