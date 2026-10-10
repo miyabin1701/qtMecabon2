@@ -237,10 +237,6 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
     const QVector<ContextReading> candidates = cache_.value(query.surface);
 
     if (candidates.isEmpty()) return QString();
-    if (candidates.size() == 1) {
-        // 候補が1つだけならリンクに関係なく採用
-        return candidates[0].reading;
-    }
 
     // 各候補のリンクをスコアリング
     // bestScoreの初期値はINT_MIN（負のweight＝ペナルティリンクにより候補全員が
@@ -265,7 +261,9 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
     }
     // Generated DBs store confirmed sample counts in confidence. A unique
     // maximum is the default; minority readings require a positive link hit.
-    const bool hasGeneratedDefault = defaultConfidence > 1 && defaultConfidence > secondConfidence;
+    // 候補が1件だけの場合もconfidence>1でなければ無条件補正にしない。
+    const bool hasGeneratedDefault = defaultConfidence > 1
+        && (candidates.size() == 1 || defaultConfidence > secondConfidence);
 
     for (const ContextReading& cand : candidates) {
         int score = 0;
@@ -397,7 +395,9 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
     // 文脈リンクが何も決めていない、またはMeCab元読みも最高スコアに並んでいる場合は
     // confidence/登録順だけで別読みに上書きしない。例: 名詞「臭い/ニオイ」をリンク
     // 不一致時に高confidenceの形容詞「クサイ」へ変えてしまう逆補正を防ぐ。
-    if (originalIsCandidate && (bestScore <= 0 || originalScore == bestScore))
+    if (bestScore <= 0 && !hasGeneratedDefault)
+        return QString();
+    if (originalIsCandidate && originalScore == bestScore)
         return QString();
 
     // 同じ読みを返しても後段の結果は変わらず、DB補正ログだけが増えるため抑制する。

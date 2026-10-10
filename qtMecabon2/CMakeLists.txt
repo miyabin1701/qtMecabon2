@@ -161,6 +161,7 @@ qt_add_executable(qtMecabon2
 	ConfirmRequestDb.h ConfirmRequestDb.cpp
 	VocabularyDb.h VocabularyDb.cpp
 	ContextReadingDb.h ContextReadingDb.cpp
+	SharedCorrectionDb.h SharedCorrectionDb.cpp
 	ForceConfirmManager.h ForceConfirmManager.cpp
 	JMdictDb.h JMdictDb.cpp
 	AozoraCorpusDb.h AozoraCorpusDb.cpp
@@ -207,6 +208,18 @@ endif()
 
 target_include_directories(qtMecabon2 PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/onnxruntime_include
+)
+
+# 共有補正DBの生成・監査をGUIから独立して回帰試験するための保守ツール。
+# 通常配布物には含めず、必要なときだけ明示的にビルドする。
+add_executable(shared_correction_db_tool EXCLUDE_FROM_ALL
+    SharedCorrectionDbTool.cpp
+    SharedCorrectionDb.cpp
+    SharedCorrectionDb.h
+)
+target_link_libraries(shared_correction_db_tool PRIVATE
+    Qt${QT_VERSION_MAJOR}::Core
+    Qt${QT_VERSION_MAJOR}::Sql
 )
 
 # --- MeCab本体(libmecab.dll)をqtMecabon2のビルドと合わせて自動ビルドする ---

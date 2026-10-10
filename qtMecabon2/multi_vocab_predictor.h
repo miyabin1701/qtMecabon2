@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <unordered_map>
@@ -43,6 +44,16 @@ public:
         fs::path headPath = onnxDir_ / (L"head_" + toWide(surface) + L".bin");
         heads_.emplace(surface, loadVocabHead(headPath));
         surfaceIds_[surface] = wordpiece_.tokenToId(surface);
+    }
+
+    // 学習ヘッドが指定読みをクラスとして持つか確認する。
+    // MeCab元読みがクラスに無いヘッドで上書きすると、その読みを必ず壊すため、
+    // ランタイム側の安全弁に使用する。
+    bool hasClass(const std::string& surface, const std::string& reading) const {
+        const auto it = heads_.find(surface);
+        if (it == heads_.end()) return false;
+        const auto& classes = it->second.classes;
+        return std::find(classes.begin(), classes.end(), reading) != classes.end();
     }
 
     // MeCab単語列(既に分かち書き済み)を受け取り、登録済み表記のうち文中に現れた

@@ -380,12 +380,27 @@ int PdfReadText::GeneratePageTable()
 		}
 		pszToken = PdfFile.getForwardToken();
 		if ( *pszToken == '[' )
-		{	pPageTbl[pageNo++].ObjNo = atoi( ++pszToken );	// 3
+		{	// "/Kids [3 0 R ...]" の先頭オブジェクト。
+			// PageCnt 個を超えて書き込まないよう、先頭要素にも境界ガードを置く。
+			if ( pageNo >= PageCnt )
+			{	break;
+			}
+			pPageTbl[pageNo++].ObjNo = atoi( ++pszToken );	// 3
 			while ( 1 )
 			{	pszToken = PdfFile.getForwardToken();					// 0
-				pszToken = PdfFile.getForwardToken();					// R
-				pszToken = PdfFile.getForwardToken();					// 5
-				if ( *pszToken == ']' )
+				if ( pszToken == NULL || strchr( pszToken, ']' ) != NULL )
+				{	break;
+				}
+				pszToken = PdfFile.getForwardToken();					// R（末尾は R] の場合あり）
+				if ( pszToken == NULL || strchr( pszToken, ']' ) != NULL )
+				{	break;
+				}
+				pszToken = PdfFile.getForwardToken();					// 5 または ]
+				if ( pszToken == NULL || strchr( pszToken, ']' ) != NULL )
+				{	break;
+				}
+				// 壊れたPDFや想定外のトークン列でも確保範囲外へ書き込まない。
+				if ( pageNo >= PageCnt )
 				{	break;
 				}
 				pPageTbl[pageNo++].ObjNo = atoi( pszToken );

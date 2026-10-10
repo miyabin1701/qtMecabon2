@@ -2,6 +2,7 @@
 #include "profilemanager.h"
 #include "winpretranslatemessage.h"
 #include "Globals.h"
+#include "SharedCorrectionDb.h"
 
 #include <QApplication>
 #include <QScreen>
@@ -9,12 +10,41 @@
 #include <QTranslator>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QTextStream>
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("qtMecabon2"));
     QCoreApplication::setApplicationVersion(APP_VERSION);
+
+    // GUIと同じ共有DB生成・監査処理を自動検証や保守作業からも利用できる入口。
+    // --export-shared-db <source.sqlite> <output.sqlite>
+    // --audit-shared-db <shared.sqlite>
+    const QStringList arguments = QCoreApplication::arguments();
+    const int exportArg = arguments.indexOf(QStringLiteral("--export-shared-db"));
+    if (exportArg >= 0 && exportArg + 2 < arguments.size()) {
+        SharedCorrectionDbResult result;
+        const bool ok = SharedCorrectionDb::exportDistributable(
+            arguments[exportArg + 1], arguments[exportArg + 2], &result);
+        QTextStream stream(ok ? stdout : stderr);
+        stream << (ok ? "OK" : "ERROR") << " readings=" << result.readingCount
+               << " links=" << result.linkCount << " statistics=" << result.statisticsCount;
+        if (!result.error.isEmpty()) stream << " message=" << result.error;
+        stream << Qt::endl;
+        return ok ? 0 : 1;
+    }
+    const int auditArg = arguments.indexOf(QStringLiteral("--audit-shared-db"));
+    if (auditArg >= 0 && auditArg + 1 < arguments.size()) {
+        SharedCorrectionDbResult result;
+        const bool ok = SharedCorrectionDb::auditDistributable(arguments[auditArg + 1], &result);
+        QTextStream stream(ok ? stdout : stderr);
+        stream << (ok ? "OK" : "ERROR") << " readings=" << result.readingCount
+               << " links=" << result.linkCount << " statistics=" << result.statisticsCount;
+        if (!result.error.isEmpty()) stream << " message=" << result.error;
+        stream << Qt::endl;
+        return ok ? 0 : 1;
+    }
     // ✅ プロファイルを先に読み込み（表示設定など含む）
     ProfileManager::instance().load();
 

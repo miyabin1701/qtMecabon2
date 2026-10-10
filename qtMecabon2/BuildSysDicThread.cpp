@@ -1582,8 +1582,13 @@ void BuildSysDicThread::run() {
 					const QStringList allLines = costTrainOutput.split('\n', Qt::SkipEmptyParts);
 					QSet<QString> uniqueFeatures;
 					for (const QString& ln : allLines) {
-						if (!ln.contains("adding virtual node:")) continue;
-						const QString feature = ln.trimmed().mid(QString("adding virtual node:").length()).trimmed();
+						const QString marker = "adding virtual node:";
+						const int markerPos = ln.lastIndexOf(marker);
+						if (markerPos < 0) continue;
+						// cost-train の進捗表示（"... 5200..." 等）が同じ行の前方へ
+						// 連結されることがあるため、行頭ではなく最後の marker 以降を採用する。
+						const QString feature = ln.mid(markerPos + marker.length()).trimmed();
+						if (feature.isEmpty()) continue;
 						if (!globalReportedVirtualNodes.contains(feature)) {
 							globalReportedVirtualNodes.insert(feature);
 							uniqueFeatures.insert(feature);
@@ -1599,9 +1604,9 @@ void BuildSysDicThread::run() {
 					// corpus を1回スキャンして全unique featureを一括検索
 					if (!m_abort && !uniqueFeatures.isEmpty()) {
 						const QStringList corpusPaths = { seedDir + "/corpus", seedDir + "/corpus_large" };
+						QSet<QString> remaining = uniqueFeatures;
 						for (const QString& corpusPath : corpusPaths) {
-							if (m_abort) break;
-							QSet<QString> remaining = uniqueFeatures;
+							if (m_abort || remaining.isEmpty()) break;
 							QFile corpusFile(corpusPath);
 							if (!corpusFile.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
 							QTextStream in(&corpusFile);
@@ -1620,9 +1625,9 @@ void BuildSysDicThread::run() {
 									remaining.remove(feat);
 								}
 							}
-							for (const QString& notFound : remaining)
-								emit logMessage(QString("  （corpus内で該当行を特定できませんでした: %1）").arg(notFound));
 						}
+						for (const QString& notFound : remaining)
+							emit logMessage(QString("  （corpus内で該当行を特定できませんでした: %1）").arg(notFound));
 					}
 					exitCode = -1;
 					return false;

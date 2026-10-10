@@ -46,6 +46,7 @@
 #include <QShortcut>
 #include <QInputDialog>
 #include <QFileDialog>
+#include "SharedCorrectionDb.h"
 #include <QLineEdit>
 #include <functional>
 #include <atomic>
@@ -1227,6 +1228,13 @@ void InfoWindow::contextMenuEvent(QContextMenuEvent* event)
     QAction* addCorpusAction = menu->addAction(tr("コーパス追記"));
     QAction* tagJumpAction = menu->addAction(tr("タグジャンプ"));
 	menu->addSeparator();
+	QMenu* correctionDbMenu = menu->addMenu(tr("補正DB"));
+	QAction* exportSharedDbAction = correctionDbMenu->addAction(tr("エクスポート（共有用DB）"));
+	connect(exportSharedDbAction, &QAction::triggered, this, &InfoWindow::exportSharedCorrectionDb);
+	QAction* importSharedDbAction = correctionDbMenu->addAction(tr("インポート（新規ルールのみ）"));
+	connect(importSharedDbAction, &QAction::triggered, this, &InfoWindow::importSharedCorrectionDb);
+	QAction* auditSharedDbAction = correctionDbMenu->addAction(tr("インポート前に監査"));
+	connect(auditSharedDbAction, &QAction::triggered, this, &InfoWindow::auditSharedCorrectionDb);
     QAction* dictBuildAction = menu->addAction(tr("辞書ビルド"));
     dictBuildAction->setEnabled(!(m_buildThread && m_buildThread->isRunning()));
     dictBuildAction->setToolTip(tr("Ctrl+Alt を押しながら選択すると corpus_large を強制フルリビルドします"));
@@ -1289,6 +1297,97 @@ void InfoWindow::jumpToTagFromCursor()
 
     // ⑤ 外部プロセス起動
     QProcess::startDetached(QString("\"%1\" %2").arg(editorPath, commandLine));
+}
+
+void InfoWindow::exportSharedCorrectionDb()
+{
+	const QString sourcePath = ProfileManager::contextReadingDbPath();
+	QString outputPath = QFileDialog::getSaveFileName(
+		this, tr("共有用補正DBを書き出す"),
+		QCoreApplication::applicationDirPath() + QStringLiteral("/context_reading_shared.sqlite"),
+		tr("SQLite DB (*.sqlite *.db)"));
+	if (outputPath.isEmpty()) return;
+	if (!outputPath.endsWith(QStringLiteral(".sqlite"), Qt::CaseInsensitive)
+		&& !outputPath.endsWith(QStringLiteral(".db"), Qt::CaseInsensitive))
+		outputPath += QStringLiteral(".sqlite");
+
+	SharedCorrectionDbResult result;
+	if (!SharedCorrectionDb::exportDistributable(sourcePath, outputPath, &result)) {
+		QMessageBox::critical(this, tr("共有用補正DB"),
+			tr("書き出しに失敗しました。\n%1").arg(result.error));
+		return;
+	}
+	QMessageBox::information(this, tr("共有用補正DB"),
+		tr("原文を含まない共有DBを書き出し、監査に合格しました。\n\n"
+		   "語彙読み: %1件\n文脈条件: %2件\n統計: %3件\n\nDB: %4\n語彙一覧: %5")
+			.arg(result.readingCount).arg(result.linkCount)
+			.arg(result.statisticsCount).arg(outputPath, result.listPath));
+}
+
+void InfoWindow::auditSharedCorrectionDb()
+{
+	const QString inputPath = QFileDialog::getOpenFileName(
+		this, tr("共有用補正DBを監査する"), QCoreApplication::applicationDirPath(),
+		tr("SQLite DB (*.sqlite *.db)"));
+	if (inputPath.isEmpty()) return;
+
+	SharedCorrectionDbResult result;
+	if (!SharedCorrectionDb::auditDistributable(inputPath, &result)) {
+		QMessageBox::critical(this, tr("補正DBの監査"),
+			tr("共有用DBとして取り込めません。\n%1").arg(result.error));
+		return;
+	}
+	QMessageBox::information(this, tr("補正DBの監査"),
+		tr("共有用DBの監査に合格しました。\n\n"
+		   "語彙読み: %1件\n文脈条件: %2件\n統計: %3件\n\n%4")
+			.arg(result.readingCount).arg(result.linkCount)
+			.arg(result.statisticsCount).arg(inputPath));
+}
+
+void InfoWindow::importSharedCorrectionDb()
+{
+	const QString inputPath = QFileDialog::getOpenFileName(
+		this, tr("共有用補正DBをインポートする"), QCoreApplication::applicationDirPath(),
+		tr("SQLite DB (*.sqlite *.db)"));
+	if (inputPath.isEmpty()) return;
+
+	SharedCorrectionDbResult auditResult;
+	if (!SharedCorrectionDb::auditDistributable(inputPath, &auditResult)) {
+		QMessageBox::critical(this, tr("補正DBのインポート"),
+			tr("共有用DBとして取り込めません。\n%1").arg(auditResult.error));
+		return;
+	}
+	if (QMessageBox::question(this, tr("補正DBのインポート"),
+		tr("共有DBの監査に合格しました。\n\n"
+		   "語彙読み: %1件\n文脈条件: %2件\n\n"
+		   "ローカルに存在しない語彙＋読みだけを追加します。\n"
+		   "既存ルールと条件は上書きしません。続行しますか？")
+			.arg(auditResult.readingCount).arg(auditResult.linkCount),
+		QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes)
+		return;
+
+	const QString localPath = ProfileManager::contextReadingDbPath();
+	const QString backupPath = localPath + QStringLiteral(".bak_before_shared_import_")
+		+ QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd_HHmmss"));
+	if (!QFile::copy(localPath, backupPath)) {
+		QMessageBox::critical(this, tr("補正DBのインポート"),
+			tr("インポート前バックアップを作成できません。\n%1").arg(backupPath));
+		return;
+	}
+
+	SharedCorrectionDbResult result;
+	if (!SharedCorrectionDb::importNewRules(inputPath, localPath, &result)) {
+		QMessageBox::critical(this, tr("補正DBのインポート"),
+			tr("インポートに失敗しました。\n%1\n\nバックアップ: %2")
+				.arg(result.error, backupPath));
+		return;
+	}
+	QMessageBox::information(this, tr("補正DBのインポート"),
+		tr("インポートが完了しました。\n\n"
+		   "新規追加: %1件\n既存を維持: %2件\n\n"
+		   "補正DBを再読込するため、アプリを再起動してください。\n"
+		   "バックアップ: %3")
+			.arg(result.importedCount).arg(result.keptLocalCount).arg(backupPath));
 }
 
 
@@ -1777,6 +1876,16 @@ void InfoWindow::onTextContextMenuRequested(const QPoint& pos)
 		showNBest(selected);
 	});
 	menu->addSeparator();
+	QMenu* correctionDbMenu = menu->addMenu(tr("補正DB"));
+	QAction* exportSharedDbAction = correctionDbMenu->addAction(tr("エクスポート（共有用DB）"));
+	connect(exportSharedDbAction, &QAction::triggered,
+		this, &InfoWindow::exportSharedCorrectionDb);
+	QAction* importSharedDbAction = correctionDbMenu->addAction(tr("インポート（新規ルールのみ）"));
+	connect(importSharedDbAction, &QAction::triggered,
+		this, &InfoWindow::importSharedCorrectionDb);
+	QAction* auditSharedDbAction = correctionDbMenu->addAction(tr("インポート前に監査"));
+	connect(auditSharedDbAction, &QAction::triggered,
+		this, &InfoWindow::auditSharedCorrectionDb);
     QAction* dictBuildAction = menu->addAction(tr("辞書ビルド"));
     dictBuildAction->setEnabled(!building);
     dictBuildAction->setToolTip(tr("Ctrl+Alt を押しながら選択すると corpus_large を強制フルリビルドします"));

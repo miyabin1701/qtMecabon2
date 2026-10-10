@@ -22,7 +22,11 @@
 #pragma once
 
 #include <QDir>
+#include <QFile>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 #include <QDebug>
@@ -50,6 +54,17 @@ public:
           encoder_(modelDir.toStdWString() + L"/bert_encoder.onnx"),
           predictor_(std::filesystem::path(modelDir.toStdWString()), encoder_, wordpiece_) {
         QDir dir(modelDir);
+        QSet<QString> validated;
+        QFile manifest(dir.filePath(QStringLiteral("validated_heads_manifest_20260913.json")));
+        if (manifest.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(manifest.readAll());
+            for (const QJsonValue& value : doc.object().value(QStringLiteral("heads")).toArray()) {
+                const QString surface = value.toObject().value(QStringLiteral("surface")).toString();
+                if (!surface.isEmpty()) validated.insert(surface);
+            }
+        } else {
+            qWarning() << "[BERT] 検証済みヘッド一覧なし。語彙ヘッドをロードしません:" << manifest.fileName();
+        }
         const QStringList headFiles = dir.entryList(QStringList() << "head_*.bin", QDir::Files);
         for (const QString& fname : headFiles) {
             // "head_<surface>.bin" -> <surface>
@@ -57,6 +72,10 @@ public:
             surface.remove(0, 5);              // "head_"を除去
             surface.chop(4);                   // ".bin"を除去
             if (surface.isEmpty()) continue;
+            if (!validated.contains(surface)) {
+                qWarning() << "[BERT] 未検証ヘッドを除外:" << surface;
+                continue;
+            }
             predictor_.loadHead(toUtf8Std(surface));
             registered_.insert(surface);
         }
@@ -73,6 +92,10 @@ public:
             if (registered_.contains(w)) return true;
         }
         return false;
+    }
+
+    bool hasReadingClass(const QString& surface, const QString& reading) const {
+        return predictor_.hasClass(toUtf8Std(surface), toUtf8Std(reading));
     }
 
     // words: MeCab分かち書き済みの単語列(このチャンク全体、DbLookupThreadのsurfacesと同一)。

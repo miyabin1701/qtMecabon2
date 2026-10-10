@@ -486,11 +486,9 @@ qDebug() << "vScroll  value:" << value << " vScroll->maximum():" << vScroll->max
         int maxScroll = std::max(0, vScroll->maximum() - visibleLines + 1);
         scrollOffset = std::clamp(value, 0, maxScroll);
         loadLinesAroundBinary(scrollOffset);
-        // Stop/Pause中はカーソル行もスクロール位置に追随させる（再生開始位置として使われるため）
-        auto state = PlayStateManager::instance().getPlayState();
-        if (state == PlayState::Stop || state == PlayState::Pause) {
-            cursorLine = scrollOffset;
-        }
+        // スクロールは表示位置だけを変更する。
+        // cursorLine を scrollOffset に同期すると、起動時に復元したカーソルが
+        // ホイール操作だけで表示領域の先頭行へ飛んでしまう。
         update();
     });
 #endif
@@ -7545,12 +7543,28 @@ void TextCanvas::onMecabFeedRequested() {
 			// 短い行 → 内部に区切り文字があるか確認（行末が語の断片の可能性）
 			// 例: 「小さくまとまっている。間」→ 「間」は「間違いなく」の断片
 			// 例: 「弾き飛ばされ、二、三」→ 「三」は「三人」の断片
-			auto isSplitPoint = [&](QChar c) -> bool {
+			auto isSplitPoint = [&](int pos) -> bool {
+				const QChar c = line[pos];
+				if (c == u',' || c == u'，') {
+					// 3桁区切りのカンマは文の区切りではない。
+					// 例: 24,000 / 1,234,567。空白入りや12,34は従来どおり区切る。
+					int digitsBefore = 0;
+					for (int i = pos - 1; i >= 0 && line[i].isDigit() && digitsBefore < 4; --i)
+						++digitsBefore;
+					int digitsAfter = 0;
+					for (int i = pos + 1; i < line.size() && line[i].isDigit() && digitsAfter < 4; ++i)
+						++digitsAfter;
+					const int afterGroup = pos + 1 + digitsAfter;
+					const bool validFollowingBoundary =
+						afterGroup >= line.size() || !line[afterGroup].isDigit();
+					if (digitsBefore >= 1 && digitsBefore <= 3 && digitsAfter == 3 && validFollowingBoundary)
+						return false;
+				}
 				return endsWithSentencePunct(QString(c)) || c == u'、' || c == u'，';
 			};
 			int lastPunctPos = -1;
 			for (int i = line.length() - 2; i >= 0; --i) {
-				if (isSplitPoint(line[i])) {
+				if (isSplitPoint(i)) {
 					lastPunctPos = i;
 					break;
 				}

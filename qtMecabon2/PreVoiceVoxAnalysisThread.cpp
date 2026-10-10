@@ -208,6 +208,7 @@ if (text.isEmpty()) continue;
 				// 例: MeCab「見」+「せ」+「場」→ Juman++「見せ場」
 				// まず単体で検索、なければ次トークンと結合して検索（2トークン→3トークンの順）
 				QString jumanKey = surfaces[i];
+				QString combinedJumanReading;
 				int combinedCount = 1;
 				if (homographSet.contains(surfaces[i])) {
 					// 単体マッチ優先、なければcombined
@@ -231,6 +232,18 @@ if (text.isEmpty()) continue;
 					if (homographSet.contains(combined2) && jumanMap.contains(combined2)) {
 						jumanKey = combined2;
 						combinedCount = 2;
+					} else if (homographSet.contains(combined2)
+					           && jumanMap.contains(surfaces[i])
+					           && jumanMap.contains(surfaces[i + 1])
+					           && !jumanMap.value(surfaces[i]).isEmpty()
+					           && !jumanMap.value(surfaces[i + 1]).isEmpty()) {
+						// 登録された結合表記をJuman++も2語へ分ける場合がある。
+						// 例: MeCab「強い/られる」、Juman++「強い(シイ)/られる」。
+						// 各語の読みを連結し、combined2補正として扱う。
+						jumanKey = combined2;
+						combinedCount = 2;
+						combinedJumanReading = jumanMap.value(surfaces[i]).first()
+						                     + jumanMap.value(surfaces[i + 1]).first();
 					} else if (i + 2 < surfaces.size() &&
 					           homographSet.contains(combined2 + surfaces[i + 2]) &&
 					           jumanMap.contains(combined2 + surfaces[i + 2])) {
@@ -242,9 +255,11 @@ if (text.isEmpty()) continue;
 				} else {
 					continue;
 				}
-				if (!jumanMap.contains(jumanKey)) continue;
+				if (combinedJumanReading.isEmpty() && !jumanMap.contains(jumanKey)) continue;
 
-				QStringList jumanReadings = jumanMap[jumanKey];
+				QStringList jumanReadings = combinedJumanReading.isEmpty()
+					? jumanMap.value(jumanKey)
+					: QStringList{combinedJumanReading};
 				if (jumanReadings.isEmpty()) continue;
 				QString jumanReading = jumanReadings.first();
 				// 「間を持たせる」は、会話などの空白をつなぐという意味の慣用句で「マ」。
@@ -346,7 +361,14 @@ if (text.isEmpty()) continue;
 					// 「他の方」（他人・別の人物の意）は「の方が」パターンに一致してもカタが正解
 					// 例：「他の方が使ったとして」
 					bool prevPrevIsHoka = (i - 2 >= 0 && surfaces[i - 2] == "他" && prevIsNo);
-					if (!prevPrevIsHoka &&
+					// 「全ての方／すべての方／皆の方」は方向ではなく、人物全員を指すカタ。
+					// 例：「全ての方に返事は出来ない」。一般の「〜の方に」は方向用法も
+					// 多いため、この人物集合語だけを限定的な例外として扱う。
+					bool prevPrevIsPersonCollective = (i - 2 >= 0 && prevIsNo
+						&& (surfaces[i - 2] == QStringLiteral("全て")
+							|| surfaces[i - 2] == QStringLiteral("すべて")
+							|| surfaces[i - 2] == QStringLiteral("皆")));
+					if (!prevPrevIsHoka && !prevPrevIsPersonCollective &&
 					    (nextIsGa || prevIsNo || (nextIsNo && !prevIsDemonstrative)
 					    || (prevIsTa && nextIsNi) || isPointedSide)) continue;
 				}

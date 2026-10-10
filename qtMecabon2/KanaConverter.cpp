@@ -23,6 +23,58 @@ QString KanaConverter::extractBaseFormFromFeature(const QString& feature) {
 #if 1
 QString KanaConverter::convertNumberToKana(const QString& number)
 {
+    // 5桁以上は4桁ごとの万進法で読む。従来は各桁へ「十万」「万」を付けていたため、
+    // 136000 が「ジュウマンサンマンロクセン」になっていた。
+    QString integerDigits = number;
+    integerDigits.remove(u',');
+    integerDigits.remove(u'，');
+    static const QRegularExpression largeIntegerRe(QStringLiteral("^[0-9]{5,}$"));
+    if (largeIntegerRe.match(integerDigits).hasMatch()) {
+        static const QStringList largeUnits = {
+            QString(), QStringLiteral("マン"), QStringLiteral("オク"),
+            QStringLiteral("チョー"), QStringLiteral("ケイ"), QStringLiteral("ガイ")
+        };
+        auto readGroup = [](int value) {
+            static const QString digits[] = {
+                QString(), QStringLiteral("イチ"), QStringLiteral("ニ"), QStringLiteral("サン"),
+                QStringLiteral("ヨン"), QStringLiteral("ゴ"), QStringLiteral("ロク"),
+                QStringLiteral("ナナ"), QStringLiteral("ハチ"), QStringLiteral("キュー")
+            };
+            QString r;
+            const int sen = value / 1000;
+            const int hyaku = (value / 100) % 10;
+            const int juu = (value / 10) % 10;
+            const int ichi = value % 10;
+            if (sen == 1) r += QStringLiteral("セン");
+            else if (sen == 3) r += QStringLiteral("サンゼン");
+            else if (sen == 8) r += QStringLiteral("ハッセン");
+            else if (sen) r += digits[sen] + QStringLiteral("セン");
+            if (hyaku == 1) r += QStringLiteral("ヒャク");
+            else if (hyaku == 3) r += QStringLiteral("サンビャク");
+            else if (hyaku == 6) r += QStringLiteral("ロッピャク");
+            else if (hyaku == 8) r += QStringLiteral("ハッピャク");
+            else if (hyaku) r += digits[hyaku] + QStringLiteral("ヒャク");
+            if (juu == 1) r += QStringLiteral("ジュー");
+            else if (juu) r += digits[juu] + QStringLiteral("ジュー");
+            if (ichi) r += digits[ichi];
+            return r;
+        };
+
+        QString result;
+        int groupIndex = 0;
+        for (int end = integerDigits.size(); end > 0; end -= 4, ++groupIndex) {
+            const int start = qMax(0, end - 4);
+            const int value = integerDigits.mid(start, end - start).toInt();
+            if (!value) continue;
+            QString groupReading = readGroup(value);
+            QString unit = groupIndex < largeUnits.size() ? largeUnits[groupIndex] : QString();
+            if (value == 1 && unit == QStringLiteral("チョー")) groupReading = QStringLiteral("イッ");
+            else if (value == 1 && unit == QStringLiteral("ケイ")) groupReading = QStringLiteral("イッ");
+            result.prepend(groupReading + unit);
+        }
+        return result;
+    }
+
     static const QString szDigitYomi[][2] = {
         { "レー", "レー" },
         { "イチ", "イチ" },
@@ -542,6 +594,137 @@ QString KanaConverter::convertNumericText(const QString& originalText)
     QString result = normalized;
     xchgJIS2004(&result);
 
+    // 正しい3桁区切りのカンマだけを除去し、後続の既存数値処理へ渡す。
+    // 例: 24,000 -> 24000、1,234,567円 -> 1234567円。
+    // 「24, 000」のように空白を挟む表記や「12,34」のような不正な区切りは、
+    // 別の文・列挙を誤って連結する可能性があるため対象にしない。
+    {
+        static const QRegularExpression groupedNumberRe(
+            QStringLiteral("(?<!\\d)\\d{1,3}(?:[,，]\\d{3})+(?![\\d,，])"));
+        QRegularExpressionMatchIterator it = groupedNumberRe.globalMatch(result);
+        QList<QRegularExpressionMatch> matches;
+        while (it.hasNext()) matches.append(it.next());
+        for (int k = matches.size() - 1; k >= 0; --k) {
+            const QRegularExpressionMatch& m = matches[k];
+            QString digits = m.captured();
+            digits.remove(u',');
+            digits.remove(u'，');
+            result.replace(m.capturedStart(), m.capturedLength(), digits);
+        }
+    }
+
+    // 数字直後の英字単位は、MeCabではアルファベット読み（2m→ニエム等）が
+    // 単位読みより低コストになりやすい。数字と隣接する場合だけここで単位として
+    // 確定し、M氏・Aランクなど通常の英字表記には影響させない。
+    // normalizeAlphabetAndNumber() 後なので全角英数字にも対応する。
+    {
+        static const struct { const char* unit; const char* kana; } unitTable[] = {
+            // 速度・面積・体積（長い単位を先に処理）
+            { "km/h", "キロメートルパージカン" },
+            { "m/s",  "メートルパービョウ" },
+            { "km",   "キロメートル" },
+            { "cm",   "センチメートル" },
+            { "mm",   "ミリメートル" },
+            { "um",   "マイクロメートル" },
+            { "nm",   "ナノメートル" },
+            { "m²",   "ヘイホウメートル" },
+            { "m2",   "ヘイホウメートル" },
+            { "cm²",  "ヘイホウセンチメートル" },
+            { "cm2",  "ヘイホウセンチメートル" },
+            { "mm²",  "ヘイホウミリメートル" },
+            { "mm2",  "ヘイホウミリメートル" },
+            { "m³",   "リッポウメートル" },
+            { "m3",   "リッポウメートル" },
+            { "cm³",  "リッポウセンチメートル" },
+            { "cm3",  "リッポウセンチメートル" },
+            { "mm³",  "リッポウミリメートル" },
+            { "mm3",  "リッポウミリメートル" },
+            { "m",    "メートル" },
+
+            // 容量
+            { "dl", "デシリットル" },
+            { "ml", "ミリリットル" },
+            { "cl", "センチリットル" },
+            { "l",  "リットル" },
+
+            // 質量
+            { "kg", "キログラム" },
+            { "mg", "ミリグラム" },
+            { "ug", "マイクログラム" },
+            { "g",  "グラム" },
+            { "t",  "トン" },
+
+            // 時間
+            { "ms",  "ミリビョウ" },
+            { "us",  "マイクロビョウ" },
+            { "ns",  "ナノビョウ" },
+            { "sec", "ビョウ" },
+            { "s",   "ビョウ" },
+
+            // 周波数・電気・力学
+            { "ghz", "ギガヘルツ" },
+            { "mhz", "メガヘルツ" },
+            { "khz", "キロヘルツ" },
+            { "hz",  "ヘルツ" },
+            { "mv",  "ミリボルト" },
+            { "kv",  "キロボルト" },
+            { "v",   "ボルト" },
+            { "ma",  "ミリアンペア" },
+            { "a",   "アンペア" },
+            { "mw",  "ミリワット" },
+            { "kw",  "キロワット" },
+            { "w",   "ワット" },
+            { "mpa", "メガパスカル" },
+            { "kpa", "キロパスカル" },
+            { "pa",  "パスカル" },
+            { "kj",  "キロジュール" },
+            { "j",   "ジュール" },
+            { "n",   "ニュートン" },
+            { "ohm", "オーム" },
+        };
+
+        for (const auto& u : unitTable) {
+            const QString unit = QString::fromUtf8(u.unit);
+            const QString kana = QString::fromUtf8(u.kana);
+            QRegularExpression re(
+                QStringLiteral("(?<![\\d.])([0-9]+(?:\\.[0-9]+)?)\\s*(%1)(?![A-Za-z])")
+                    .arg(QRegularExpression::escape(unit)),
+                QRegularExpression::CaseInsensitiveOption);
+            QRegularExpressionMatchIterator it = re.globalMatch(result);
+            QList<QRegularExpressionMatch> matches;
+            while (it.hasNext()) matches.append(it.next());
+            for (int k = matches.size() - 1; k >= 0; --k) {
+                const auto& m = matches[k];
+                result.replace(m.capturedStart(), m.capturedLength(),
+                               convertNumberToKana(m.captured(1)) + kana);
+            }
+        }
+
+        // 記号を含むため英字テーブルとは分ける。
+        static const struct { const char* unit; const char* kana; } symbolUnitTable[] = {
+            { "µm", "マイクロメートル" }, { "μm", "マイクロメートル" },
+            { "µg", "マイクログラム" },   { "μg", "マイクログラム" },
+            { "µs", "マイクロビョウ" },   { "μs", "マイクロビョウ" },
+            { "Ω",  "オーム" },             { "℃",  "ドシー" },
+            { "%",  "パーセント" },         { "％",  "パーセント" },
+        };
+        for (const auto& u : symbolUnitTable) {
+            const QString unit = QString::fromUtf8(u.unit);
+            const QString kana = QString::fromUtf8(u.kana);
+            QRegularExpression re(
+                QStringLiteral("(?<![\\d.])([0-9]+(?:\\.[0-9]+)?)\\s*(%1)")
+                    .arg(QRegularExpression::escape(unit)));
+            QRegularExpressionMatchIterator it = re.globalMatch(result);
+            QList<QRegularExpressionMatch> matches;
+            while (it.hasNext()) matches.append(it.next());
+            for (int k = matches.size() - 1; k >= 0; --k) {
+                const auto& m = matches[k];
+                result.replace(m.capturedStart(), m.capturedLength(),
+                               convertNumberToKana(m.captured(1)) + kana);
+            }
+        }
+    }
+
     // 「一人称」のPDF抽出時の文字化けで「ヒトリ称」となっているケースを補正。
     // ヒトリ（カタカナ、辞書引きに使われない純カタカナ語）+ 称 の組み合わせは
     // 他の語で使われることがないため、単純な文字列置換で「一人称」に戻す。
@@ -740,10 +923,16 @@ QString KanaConverter::convertNumericText(const QString& originalText)
                     // 除外しないと「七分」がここでフンに機械変換され、丈と分離できなくなる。
                     // 「八分目」も割合を表すハチブンメであり、時間のハップンではない。
                     // 辞書には「八分目」「腹八分目」が登録済みなので、目の直前も保護する。
+                    // 「五分の関係」は時間の5分ではなく、対等・半分を表すゴブ。
+                    // 「五分の休憩」まで除外すると時間表現を壊すため、この慣用連語だけ
+                    // 数字化せず辞書の五分=ゴブへ委ねる。
+                    const QString followingExclusion = kd.kanji == u'五'
+                        ? QStringLiteral(u"(?!丈|の関係)")
+                        : (kd.kanji == u'八' ? QStringLiteral(u"(?![丈目])")
+                                              : QStringLiteral(u"(?!丈)"));
                     const QRegularExpression reBunNotTake(
                         QRegularExpression::escape(pattern)
-                        + (kd.kanji == u'八' ? QStringLiteral(u"(?![丈目])")
-                                             : QStringLiteral(u"(?!丈)")));
+                        + followingExclusion);
                     result.replace(reBunNotTake, replacement);
                 } else {
                     result.replace(pattern, replacement);

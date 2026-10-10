@@ -91,6 +91,9 @@ private:
 	void onMessageTimerTick();
 	void onCsvSearchRequested();
 	void onTextContextMenuRequested(const QPoint& pos);
+	void exportSharedCorrectionDb();
+	void auditSharedCorrectionDb();
+	void importSharedCorrectionDb();
 	void onFindRequested();
 	QString defaultInfoLogPath() const;
 	bool openInfoLogFile(const QString& path);
