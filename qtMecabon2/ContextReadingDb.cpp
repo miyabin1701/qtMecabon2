@@ -227,8 +227,9 @@ bool ContextReadingDb::insertOrUpdate(const ContextReading& entry)
     return true;
 }
 
-QString ContextReadingDb::lookup(const ContextQuery& query)
+QString ContextReadingDb::lookup(const ContextQuery& query, bool* decided)
 {
+    if (decided) *decided = false;
     if (!open()) return QString();
     if (query.surface.isEmpty()) return QString();
 
@@ -387,6 +388,7 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
                 selected = cand.reading;
             }
         }
+        if (decided) *decided = true;
         if (!query.originalReading.isEmpty() && selected == query.originalReading)
             return QString();
         return selected;
@@ -397,13 +399,18 @@ QString ContextReadingDb::lookup(const ContextQuery& query)
     // 不一致時に高confidenceの形容詞「クサイ」へ変えてしまう逆補正を防ぐ。
     if (bestScore <= 0 && !hasGeneratedDefault)
         return QString();
-    if (originalIsCandidate && originalScore == bestScore)
+    if (originalIsCandidate && originalScore == bestScore) {
+        if (decided) *decided = true;
         return QString();
+    }
 
     // 同じ読みを返しても後段の結果は変わらず、DB補正ログだけが増えるため抑制する。
-    if (!query.originalReading.isEmpty() && bestReading == query.originalReading)
+    if (!query.originalReading.isEmpty() && bestReading == query.originalReading) {
+        if (decided) *decided = true;
         return QString();
+    }
 
+    if (decided) *decided = true;
     return bestReading;
 }
 

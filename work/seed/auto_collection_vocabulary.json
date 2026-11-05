@@ -28227,8 +28227,8 @@
     },
     {
       "surface": "熱",
-      "readings": "アツ / ネッ / ネツ / ホテ",
-      "reading_count": 4,
+      "readings": "アツ / ネツ",
+      "reading_count": 2,
       "part_of_speech": "形容詞/自立 / 名詞/サ変接続 / 名詞/一般 / 名詞/接尾/一般 / 動詞/自立",
       "source_files": "Adj.csv / Noun.verbal.csv / Noun.csv / Suffix.csv / Verb.csv",
       "enabled": true

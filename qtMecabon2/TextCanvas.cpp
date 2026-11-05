@@ -684,6 +684,7 @@ void TextCanvas::setFile(const QString& path, int codePage)
     lineBuffer.clear();
     cursorLine = 0;
     cursorColumn = 0;
+    maxLineLenSeen_ = 0;
     modifiedCount = 0;
     setCursor(Qt::BusyCursor);  // 🔴 砂時計カーソル
     QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
@@ -778,6 +779,9 @@ qDebug() << "height=" << safeThis->height()
 		parsedLines.clear();  // reserve(20000) はやめて一旦小さいまま運用
 		qint64 offset = 0;
         int lineIndex = 0;
+        // PDF/Web取得テキストと同程度の幅に揃える。画面上だけの折り返しではなく
+        // 論理行として分割することで、表示と読み上げ位置を一致させる。
+        constexpr int kImportedTextLineWidth = 30;
         LineEnding detectedEnding = LineEnding::LF;
         bool triggeredDisplay = false;
 
@@ -850,20 +854,28 @@ qDebug() << "height=" << safeThis->height()
 //         << "value =" << static_cast<int>(safeThis2->asyncAbortRequested.load());
 //            qDebug() << "asyncAbortRequested:" << safeThis2->asyncAbortRequested;
 
-            Line line;
-            line.type = LineType::Original;
-            line.originalLineIndex = lineIndex++;
-            line.byteOffset = offset;
-            line.nextByteOffset = offset + length + eolLen;
-            line.updatedText.clear();
-
-            parsedLines.push_back(std::move(line));
+            if (text.isEmpty()) {
+                Line line;
+                line.type = LineType::Inserted;
+                line.originalLineIndex = lineIndex++;
+                line.updatedText.clear();
+                parsedLines.push_back(std::move(line));
+            } else {
+                for (int column = 0; column < text.size(); column += kImportedTextLineWidth) {
+                    Line line;
+                    line.type = LineType::Inserted;
+                    line.originalLineIndex = lineIndex++;
+                    line.updatedText = text.mid(column, kImportedTextLineWidth);
+                    parsedLines.push_back(std::move(line));
+                }
+            }
             offset += length + eolLen;
             if (!triggeredDisplay && parsedLines.size() > static_cast<size_t>(triggerLine + 2)) {
                 triggeredDisplay = true;
-                QMetaObject::invokeMethod(safeThis, [safeThis, previewLines = parsedLines, detectedEnding, visibleLines]() mutable {
+                QMetaObject::invokeMethod(safeThis, [safeThis, previewLines = parsedLines, detectedEnding, visibleLines, kImportedTextLineWidth]() mutable {
                     if (!safeThis) return;
                     safeThis->lines = previewLines;
+                    safeThis->maxLineLenSeen_ = kImportedTextLineWidth;
                     safeThis->fileLineEnding = detectedEnding;
 					safeThis->scrollOffset = std::max(0, safeThis->cursorLine - (visibleLines / 2));
                     safeThis->cursorColumn = 0;
@@ -876,10 +888,11 @@ qDebug() << "height=" << safeThis->height()
 //        QPointer<TextCanvas> safeThis = this;
 //        QMetaObject::invokeMethod(safeThis, [safeThis, parsedLines = std::move(parsedLines), detectedEnding]() mutable {
 //		QMetaObject::invokeMethod(safeThis, [=]() mutable {
-			QMetaObject::invokeMethod(safeThis, [safeThis, parsedLines = std::move(parsedLines), detectedEnding]() mutable {
+			QMetaObject::invokeMethod(safeThis, [safeThis, parsedLines = std::move(parsedLines), detectedEnding, kImportedTextLineWidth]() mutable {
 				QPointer<TextCanvas> safeThis3 = safeThis;
 		        if (!safeThis3) return;
                 safeThis->lines = std::move(parsedLines);
+                safeThis->maxLineLenSeen_ = kImportedTextLineWidth;
                 safeThis->fileLineEnding = detectedEnding;
                 safeThis->scrollOffset = 0;
 //                cursorLine = 0;   setfile でセットしてる
@@ -2292,17 +2305,21 @@ void TextCanvas::paintEvent(QPaintEvent* event) {
 
            // ズームボタン描画
     if (zoomButtonsVisible) {
-            QStyleOptionButton zoomInOpt, zoomOutOpt;
+            QStyleOptionButton zoomInOpt, zoomOutOpt, infoOpt;
             zoomInOpt.rect = zoomInRect();
             zoomOutOpt.rect = zoomOutRect();
+            infoOpt.rect = infoButtonRect();
             zoomInOpt.text = "A＋";
             zoomOutOpt.text = "A−";
             zoomInOpt.state = QStyle::State_Enabled;
             zoomOutOpt.state = QStyle::State_Enabled;
+            infoOpt.text = tr("情報");
+            infoOpt.state = QStyle::State_Enabled;
 
             painter.setOpacity(0.8);
             style()->drawControl(QStyle::CE_PushButton, &zoomInOpt, &painter, this);
             style()->drawControl(QStyle::CE_PushButton, &zoomOutOpt, &painter, this);
+            style()->drawControl(QStyle::CE_PushButton, &infoOpt, &painter, this);
             painter.setOpacity(1.0);
     }
 	if (menuButtonVisible) {
@@ -2864,8 +2881,19 @@ void TextCanvas::deleteSelectedText()
         QString merged = firstLineText.left(startCol) + lastLineText.mid(endCol);
         lines[startLine].updatedText = merged;
 
-               // 中間行（startLine+1 ～ endLine）を削除
+        // 中間行（startLine+1 ～ endLine）を削除
         lines.erase(lines.begin() + startLine + 1, lines.begin() + endLine + 1);
+    }
+
+    // updatedText.isEmpty() は Original 行では「未編集なので元ファイルから読む」
+    // という番兵にも使われている。そのまま空文字にすると、全文カット後に残した
+    // 先頭行が loadLinesAroundBinary() で元ファイルから復活してしまう。
+    // 空になった編集済み行は Inserted 扱いにして、空行そのものを保持する。
+    if (lines[startLine].updatedText.isEmpty()) {
+        lines[startLine].type = LineType::Inserted;
+        lines[startLine].originalLineIndex = -1;
+        lines[startLine].byteOffset = -1;
+        lines[startLine].nextByteOffset = -1;
     }
 
     cursorLine = startLine;
@@ -3517,7 +3545,19 @@ void TextCanvas::mousePressEvent(QMouseEvent* event) {
         update();
     }
     if (zoomButtonsVisible) {
-        if (zoomInRect().contains(event->pos())) {
+        if (infoButtonRect().contains(event->pos())) {
+            auto* mw = qobject_cast<MainWindow*>(window());
+            InfoWindow* iw = mw ? mw->getInfoWindow() : nullptr;
+            if (iw) {
+                if (iw->isMinimized())
+                    iw->showNormal();
+                else
+                    iw->show();
+                iw->raise();
+                iw->activateWindow();
+            }
+            return;
+        } else if (zoomInRect().contains(event->pos())) {
             increaseFontSize();
             return;
         } else if (zoomOutRect().contains(event->pos())) {
@@ -4302,13 +4342,11 @@ void TextCanvas::showMenuPopup() // メニューを開く処理（任意で定�
 {
     QMenu* menu = new QMenu(this);  // heapに確保しておく（popupに必要）
     menu->setStyleSheet(popupMenuStyleSheet(darkModeEnabled));
-
     QAction* settingsAction = menu->addAction(tr("設定ダイアログを開く"));
     QAction* versionAction = menu->addAction(tr("バージョン情報"));
 
     // 必要であればセパレーターも追加可能
     // menu->addSeparator();
-
     connect(settingsAction, &QAction::triggered, this, [this]() {
 		SettingsDialog dlg(this);
 		dlg.exec();
@@ -5175,7 +5213,20 @@ void TextCanvas::exportMisreadReport()
         reportNextEntry.lineNumber = reopenMisreadNextText_.isEmpty() ? -1 : reopenMisreadLineNumber_ + 1;
         reopenMisreadSameContext_ = false;
     }
-    const bool hasCurrentReportEntry =
+    auto entryFromPhysicalLine = [&](int line) {
+        PlaybackHistoryEntry entry;
+        if (line < 0 || line >= totalLines()) return entry;
+        const QString rawLine = getEffectiveLineText(line);
+        if (rawLine.trimmed().isEmpty()) return entry;
+        entry.lineNumber = line;
+        entry.rawOriginalText = rawLine;
+        const auto parsed = runNBestAnalysis(rawLine, 1);
+        entry.originalText = parsed.isEmpty()
+            ? rawLine
+            : parsed.first().surfaces.join(QStringLiteral(" "));
+        return entry;
+    };
+    bool hasCurrentReportEntry =
         reportCurrentEntry.isValid() && !reportCurrentEntry.originalText.isEmpty();
     QString pendingObservedReading;
     bool pendingQueueAvailable = false;
@@ -5185,8 +5236,34 @@ void TextCanvas::exportMisreadReport()
     int otherOutlierCountAtOpen = 0;
     bool reviewingHeld = pendingReviewHeldMode_;
     bool selectionLineFallback = false;
+
+    // Pause直後などは選択行が更新済みでも playbackHistory が一つ前のチャンクを
+    // 指していることがある。先に選択行を復元しないと、通常の誤読レポートなのに
+    // 「履歴なし」と判定され、自動収集FIFOの全件整理をGUIスレッドで開始してしまう。
+    // DBを開く前に現在の選択を確定し、通常レポートではFIFOへ入らないようにする。
+    if (!pendingReviewContinuous_ && !reopeningSameContext &&
+        !misreadTargetSurface_.isEmpty() &&
+        selectionStartLine >= 0 && selectionStartLine < totalLines()) {
+        QString historyPlain = reportCurrentEntry.originalText;
+        historyPlain.remove(u' ');
+        QString historyRaw = reportCurrentEntry.rawOriginalText;
+        historyRaw.remove(u' ');
+        if (!historyPlain.contains(misreadTargetSurface_) &&
+            !historyRaw.contains(misreadTargetSurface_)) {
+            reportPreviousEntry = entryFromPhysicalLine(selectionStartLine - 1);
+            reportCurrentEntry = entryFromPhysicalLine(selectionStartLine);
+            reportNextEntry = entryFromPhysicalLine(selectionStartLine + 1);
+            selectionLineFallback = reportCurrentEntry.isValid() &&
+                                    !reportCurrentEntry.originalText.isEmpty();
+            hasCurrentReportEntry = selectionLineFallback;
+            qDebug() << "[MisreadReport] restore selected physical line before FIFO check"
+                     << selectionStartLine << reportCurrentEntry.originalText;
+        }
+    }
     QVector<AutoCorpusEmission> autoConfirmedCorpusBlocks;
-    {
+    // 通常の選択行レポートは自動収集DBを必要としない。バックグラウンド収集が
+    // SQLiteを使用中でもダイアログを待たせず、FIFOを明示的に開く時だけDBへ入る。
+    if (pendingReviewContinuous_ || !hasCurrentReportEntry) {
         const QString dbPath = QDir(ProfileManager::misreadReportDir()).filePath(QStringLiteral("nbest_training.sqlite"));
         const QString conn = QStringLiteral("pending_fifo_open_%1").arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
         {
@@ -6054,19 +6131,6 @@ void TextCanvas::exportMisreadReport()
         historyRaw.remove(u' ');
         if (!historyPlain.contains(misreadTargetSurface_) &&
             !historyRaw.contains(misreadTargetSurface_)) {
-            auto entryFromPhysicalLine = [&](int line) {
-                PlaybackHistoryEntry entry;
-                if (line < 0 || line >= totalLines()) return entry;
-                const QString rawLine = getEffectiveLineText(line);
-                if (rawLine.trimmed().isEmpty()) return entry;
-                entry.lineNumber = line;
-                entry.rawOriginalText = rawLine;
-                const auto parsed = runNBestAnalysis(rawLine, 1);
-                entry.originalText = parsed.isEmpty()
-                    ? rawLine
-                    : parsed.first().surfaces.join(QStringLiteral(" "));
-                return entry;
-            };
             reportPreviousEntry = entryFromPhysicalLine(selectionStartLine - 1);
             reportCurrentEntry = entryFromPhysicalLine(selectionStartLine);
             reportNextEntry = entryFromPhysicalLine(selectionStartLine + 1);
@@ -6318,6 +6382,28 @@ void TextCanvas::exportMisreadReport()
         const PlaybackHistoryEntry currentEntry = reportCurrentEntry;
         const QStringList currentTokens = currentEntry.originalText.split(u' ', Qt::SkipEmptyParts);
         targetCombo->addItems(currentTokens);
+        // MeCab may split a compound shown without separators in the source into
+        // adjacent one-character tokens (for example, 魔攻 -> 魔 + 攻). Such a
+        // compound could previously be typed by hand, but it was absent from the
+        // target-word list and therefore could not be selected in the dialog.
+        // Offer short adjacent token sequences that actually occur contiguously
+        // in the pre-conversion source text.
+        QString compactRawText = currentEntry.rawOriginalText;
+        compactRawText.remove(u' ');
+        QSet<QString> targetChoices(currentTokens.cbegin(), currentTokens.cend());
+        for (int first = 0; first < currentTokens.size(); ++first) {
+            QString joined = currentTokens[first];
+            for (int last = first + 1;
+                 last < currentTokens.size() && last < first + 4;
+                 ++last) {
+                joined += currentTokens[last];
+                if (joined.size() > 8) break;
+                if (!compactRawText.contains(joined) || targetChoices.contains(joined))
+                    continue;
+                targetChoices.insert(joined);
+                targetCombo->addItem(joined);
+            }
+        }
         const QString initialTarget = pendingReviewId > 0 ? pendingTargetSurface : misreadTargetSurface_;
         int clickedIndex = currentTokens.indexOf(initialTarget);
         if (clickedIndex >= 0) targetCombo->setCurrentIndex(clickedIndex);
@@ -7352,11 +7438,21 @@ void TextCanvas::startFeedToMecab(QObject* parent)
 	mecabSentenceStartLine_ = cursorLine;
 	g_feedExhausted.store(false);   // 新しい再生開始：終端フラグをリセット
 
-	// 文書全体の最大行長を求める（箇条書き等の短い行を相対的に判定するため）
-	maxLineLenSeen_ = 0;
-	for (int i = 0; i < (int)lines.size(); ++i) {
-		int len = getEffectiveLineText(i).trimmed().length();
-		if (len > maxLineLenSeen_) maxLineLenSeen_ = len;
+	// 箇条書き判定用の代表的な最大行長。以前は再生開始・Pause再開のたびに
+	// 文書全体をgetEffectiveLineText()で走査していたため、4万行級の小説では
+	// キャッシュが冷えた後の初回発声まで十数秒かかっていた。
+	// TextCanvasの生存中は値を再利用し、初回だけカーソル周辺を標本にする。
+	if (maxLineLenSeen_ <= 0) {
+		constexpr int kLineLengthSampleRadius = 512;
+		const int begin = qMax(0, cursorLine - kLineLengthSampleRadius);
+		const int end = qMin(static_cast<int>(lines.size()),
+		                     cursorLine + kLineLengthSampleRadius + 1);
+		for (int i = begin; i < end; ++i) {
+			const int len = getEffectiveLineText(i).trimmed().length();
+			if (len > maxLineLenSeen_) maxLineLenSeen_ = len;
+		}
+		if (maxLineLenSeen_ <= 0)
+			maxLineLenSeen_ = 20;
 	}
 
 	qDebug() << "TextCanvas::startFeedToMecab():" << feedLineIndex << cursorLine << "maxLineLenSeen_=" << maxLineLenSeen_;

@@ -6,6 +6,7 @@
 #include "UnidicRubyProvider.h"
 #include "KanaConverter.h"
 #include "Jumanpp.h"
+#include "PipelineWaitTrace.h"
 #include <QDebug>
 #include <QRegularExpression>
 #include <QDir>
@@ -1331,10 +1332,54 @@ void AnalysisThread::run() {
     dictFile.setFileName(aiOutputDictPath);
 	loadKnownWordsIfNecessary(aiOutputDictPath);
 
+    // 再生キュー（容量4）が2件まで先読みできるまでは、低優先度の誤読ポスト処理を
+    // 保留する。Pause/Stop中は読み上げ前解析とJuman++を競合しないため、従来どおり
+    // ポスト処理を進めてキューを消化する。
+    constexpr int kPlaybackPrefetchForPostProcessing = 2;
+    bool postProcessingDeferredLogged = false;
+    PipelineWaitTrace playbackPriorityWait("AnalysisPost", "playback-prefetch-below-2");
+    PlayState lastPostProcessingState = PlayStateManager::instance().getPlayState();
+    bool waitingForInitialPlaybackPrefetch = (lastPostProcessingState == PlayState::Play);
+    auto shouldDeferPostProcessing = [&]() {
+        const PlayState currentState = PlayStateManager::instance().getPlayState();
+        if (currentState != lastPostProcessingState) {
+            // 非Play→Playの開始時だけ、再生キュー2件の初期先読みを待つ。
+            waitingForInitialPlaybackPrefetch =
+                (currentState == PlayState::Play && lastPostProcessingState != PlayState::Play);
+            lastPostProcessingState = currentState;
+        }
+        if (currentState != PlayState::Play) {
+            waitingForInitialPlaybackPrefetch = false;
+            return false;
+        }
+        if (waitingForInitialPlaybackPrefetch
+            && playbackQueue.size() >= kPlaybackPrefetchForPostProcessing) {
+            // 一度2件に達したら、このPlay期間中は減っても再保留しない。
+            waitingForInitialPlaybackPrefetch = false;
+        }
+        return waitingForInitialPlaybackPrefetch;
+    };
+
     while (running) {
         bool processed = false;
         AiAnalysisEntry aiEntry;
-        if (aiAnalysisQueue.tryDequeue(aiEntry)) {
+        const bool deferPostProcessing = shouldDeferPostProcessing();
+        playbackPriorityWait.setWaiting(deferPostProcessing);
+        if (deferPostProcessing) {
+            if (!postProcessingDeferredLogged && !aiAnalysisQueue.empty()) {
+                qDebug() << "[AnalysisThread] defer post-processing until playback prefetch:"
+                         << playbackQueue.size() << "/"
+                         << kPlaybackPrefetchForPostProcessing;
+                postProcessingDeferredLogged = true;
+            }
+        } else {
+            if (postProcessingDeferredLogged) {
+                qDebug() << "[AnalysisThread] resume post-processing; playback prefetch="
+                         << playbackQueue.size();
+                postProcessingDeferredLogged = false;
+            }
+        }
+        if (!deferPostProcessing && aiAnalysisQueue.tryDequeue(aiEntry)) {
 			// 設定をOFFにした時点で残っていた学習用キューも、重い峻別処理をせず破棄する。
 			if (!ProfileManager::instance().settings().other.misreadPostProcessingEnabled) {
 				processed = true;
@@ -1364,8 +1409,21 @@ void AnalysisThread::run() {
 			}
 			// PreVoiceVoxAnalysisThread が既に呼び出し済みであれば再利用（2重呼び出し防止）
 			QMap<QString, QStringList> jumanMap = aiEntry.jumanMap;
-			if (jumanMap.isEmpty() && ProfileManager::instance().settings().jyuman.isJumanEnabled())
-				jumanMap = getJumanppTokenMap(jumanInput);
+			if (jumanMap.isEmpty() && ProfileManager::instance().settings().jyuman.isJumanEnabled()) {
+                // 項目を取り出した直後にPause/Stop→Playへ変わる場合もある。
+                // そのときはリアルタイム側の先読みが回復するまでJuman++を譲る。
+                while (running && shouldDeferPostProcessing())
+                    QThread::msleep(20);
+                if (!running) break;
+				jumanMap = getJumanppTokenMap(jumanInput, true);
+				// 再生再開によって低優先度Jumanが中断された場合は、解析項目を
+				// 捨てずに末尾へ戻し、発声先読みが回復してから再処理する。
+				if (jumanMap.isEmpty() && shouldDeferPostProcessing()) {
+					aiAnalysisQueue.push(aiEntry);
+					processed = true;
+					continue;
+				}
+            }
 
 			// mecabTokens をトークン単位で構築（rawSurfaces[j] / rawKanas[j] が常に対応）
 			QVector<Token> mecabTokens;

@@ -1,4 +1,4 @@
-﻿
+
 #include "Jumanpp.h"
 #include "profilemanager.h"
 #include "Globals.h"
@@ -9,6 +9,8 @@
 #include "KanaConverter.h"
 #include <QThread>
 #include <QProcess>
+#include <QMutex>
+#include <QElapsedTimer>
 #include <QRegularExpression>
 #include <QDebug>
 #include <QFile>
@@ -55,10 +57,29 @@ QString searchMecabCsvDicReadings( const QString &surface )
 }
 
 
-static QString execJumanpp(const QString& src)
+static QMutex s_jumanProcessMutex;
+
+static QString execJumanpp(const QString& src, bool lowPriority = false)
 {
 	const auto& jset = ProfileManager::instance().settings().jyuman;
 	if (!jset.isJumanEnabled()) return QString();
+	if (lowPriority
+	    && PlayStateManager::instance().getPlayState() == PlayState::Play
+	    && playbackQueue.size() < 2)
+		return QString();
+
+    // PreVoiceVoxAnalysisThread と誤読ポスト処理の AnalysisThread から
+    // 同時に Juman++ を起動すると、外部プロセス同士がCPU/メモリを奪い合い、
+    // 後段キューが詰まって読み上げまで停止し得るため、プロセス実行を直列化する。
+    QElapsedTimer lockWaitTimer;
+    lockWaitTimer.start();
+    QMutexLocker jumanLocker(&s_jumanProcessMutex);
+    const qint64 lockWaitMs = lockWaitTimer.elapsed();
+    if (lockWaitMs >= 100) {
+        qWarning() << "Juman++ exclusive lock waited" << lockWaitMs << "ms";
+		logQueue.push(QString("[PipelineWait] Juman排他待ち %1ms role=%2")
+		              .arg(lockWaitMs).arg(lowPriority ? "post" : "playback"));
+	}
 	const QString pathJumanpp = jset.jumanExePath;
 	// options は "--config=path" など複数引数をスペース区切りで持つ場合があるため split する
 	const QStringList args = jset.jumanOptions.trimmed().isEmpty()
@@ -91,9 +112,31 @@ static QString execJumanpp(const QString& src)
 	jumanProcess.write(src.toUtf8());
 	jumanProcess.closeWriteChannel(); // 標準入力はこれで終了
 
-	if (!jumanProcess.waitForFinished()) {
-		qDebug() << "Juman++ が終了しなかった";
-		return QString();
+	// 誤読ポスト処理は低優先度。Pause中に開始した処理であっても、再生再開後に
+	// 発声先読みが不足したら直ちに中断して排他ロックを読み上げ側へ譲る。
+	QElapsedTimer processTimer;
+	processTimer.start();
+	while (!jumanProcess.waitForFinished(50)) {
+		if (lowPriority
+		    && PlayStateManager::instance().getPlayState() == PlayState::Play
+		    && playbackQueue.size() < 2) {
+			qDebug() << "Juman++ low-priority process preempted for playback";
+			jumanProcess.kill();
+			jumanProcess.waitForFinished(1000);
+			return QString();
+		}
+		if (processTimer.elapsed() >= 30000) {
+			qDebug() << "Juman++ が終了しなかった";
+			jumanProcess.kill();
+			jumanProcess.waitForFinished(1000);
+			return QString();
+		}
+	}
+	if (processTimer.elapsed() >= 10000) {
+		logQueue.push(QString("[PipelineWait] Juman実行 %1ms role=%2 text=%3")
+		              .arg(processTimer.elapsed())
+		              .arg(lowPriority ? "post" : "playback")
+		              .arg(src.left(40)));
 	}
 
 	QByteArray output = jumanProcess.readAll();
@@ -173,8 +216,13 @@ QString getRawOutputJumanpp(const QString& src)
 // @行（代替候補）も収集してQStringListに追加する
 QMap<QString, QStringList> getJumanppTokenMap(const QString& src)
 {
+    return getJumanppTokenMap(src, false);
+}
+
+QMap<QString, QStringList> getJumanppTokenMap(const QString& src, bool lowPriority)
+{
     QMap<QString, QStringList> result;
-    QString jumanppOut = execJumanpp(src);
+    QString jumanppOut = execJumanpp(src, lowPriority);
     if (jumanppOut.isEmpty()) return result;
 
     static const QRegularExpression reKanji(u"[一-龠々〆〇]"_qs);

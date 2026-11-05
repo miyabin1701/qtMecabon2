@@ -29,6 +29,17 @@ public:
         cond.wakeOne();
     }
 
+    // 待機せずに追加する。リアルタイム処理から低優先度キューへ渡す場合に使う。
+    bool tryPush(const T& item) {
+        QMutexLocker locker(&mutex);
+        if (queue.size() >= maxSize_)
+            return false;
+        dropCount_ = 0;
+        queue.enqueue(item);
+        cond.wakeOne();
+        return true;
+    }
+
     // 満杯なら Stop/PreStop になるまで待機してから push（ドロップしない）
     // 戻り値: true=積んだ, false=Stop検出で中断
     bool pushWait(const T& item) {

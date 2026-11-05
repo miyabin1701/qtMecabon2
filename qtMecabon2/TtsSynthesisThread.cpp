@@ -6,7 +6,9 @@
 #include "profilemanager.h"
 #include "SapiTtsEngine.h"
 #include "VoiceVoxTtsEngine.h"
+#include "TtsStallTrace.h"
 #include "WebNovelFetchDialog.h"
+#include "PipelineWaitTrace.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QSqlError>
@@ -14,6 +16,8 @@
 #include <QMap>
 #include <QSet>
 #include <QUuid>
+#include <QElapsedTimer>
+#include <QThreadPool>
 
 struct AutoCollectTargetMatch {
     QString target;
@@ -150,6 +154,18 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
                 "CREATE TABLE IF NOT EXISTS equivalent_readings ("
                 "surface TEXT NOT NULL, reading TEXT NOT NULL, preferred INTEGER NOT NULL DEFAULT 0, "
                 "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(surface,reading))"));
+
+            // 自動収集DBは数十万行になる。対象語彙ごとの走査を毎発話で全表走査に
+            // しないため、既存DBにも遅延作成できる索引を用意する。
+            q.exec(QStringLiteral(
+                "CREATE INDEX IF NOT EXISTS idx_imports_target_reading_id "
+                "ON imports(target_surface,correct_reading,id DESC)"));
+            q.exec(QStringLiteral(
+                "CREATE INDEX IF NOT EXISTS idx_pending_target_status_id "
+                "ON pending_review(target_surface,status,id DESC)"));
+            q.exec(QStringLiteral(
+                "CREATE INDEX IF NOT EXISTS idx_pending_status_id "
+                "ON pending_review(status,id DESC)"));
 
             // 確認対象から除外した例も、将来のBERT学習・コーパス抽出と監査に使える
             // よう削除せず保持する。同一文の再出現は行を増やさず回数だけを加算する。
@@ -442,6 +458,48 @@ static void enqueueKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
         }
     }
     QSqlDatabase::removeDatabase(connectionName);
+}
+
+// 自動収集は学習用の低優先度処理であり、再生経路を待たせてはいけない。
+// 専用1スレッドで直列化し、処理中の追加要求は捨てる。長時間Pause後にSQLiteの
+// ページキャッシュが冷えていても、TTS/Playbackパイプラインは継続できる。
+static bool scheduleKnownMisreadOccurrence(const PlaybackHistoryEntry& current,
+                                           const PlaybackHistoryEntry& previous,
+                                           const QVector<bool>& dbCorrected)
+{
+    static QThreadPool* pool = []() {
+        auto* p = new QThreadPool;
+        p->setMaxThreadCount(1);
+        p->setExpiryTimeout(-1);
+        p->setThreadPriority(QThread::LowPriority);
+        return p;
+    }();
+    static std::atomic_uint skipped{0};
+
+    const bool started = pool->tryStart([current, previous, dbCorrected]() {
+        QElapsedTimer timer;
+        timer.start();
+        enqueueKnownMisreadOccurrence(current, previous, dbCorrected);
+        const qint64 elapsed = timer.elapsed();
+        if (elapsed >= 1000) {
+            const QString message = QStringLiteral(
+                "[MisreadAutoCollection] worker completed elapsed=%1ms line=%2")
+                .arg(elapsed).arg(current.lineNumber);
+            qWarning().noquote() << message;
+            logQueue.push(message);
+        }
+    });
+    if (!started) {
+        const unsigned count = skipped.fetch_add(1, std::memory_order_relaxed) + 1;
+        if (count == 1 || count % 100 == 0) {
+            const QString message = QStringLiteral(
+                "[MisreadAutoCollection] worker busy; sample skipped count=%1 line=%2")
+                .arg(count).arg(current.lineNumber);
+            qWarning().noquote() << message;
+            logQueue.push(message);
+        }
+    }
+    return started;
 }
 
 static void logAutoCollectionCoverageSummary()
@@ -749,10 +807,17 @@ void TtsSynthesisThread::run()
 	playbackQueue.clear();
 	// aiAnalysisQueue はクリアしない（前回分をAnalysisThreadが処理し終えるまで保持）
 	runFlags.fetch_or(Thread_Synth);
+	PipelineWaitTrace inputWait("TTS", "ttsQueue-empty");
+	PipelineWaitTrace outputBackpressure("TTS", "playbackQueue-full");
+	QElapsedTimer starvationTimer;
+	qint64 lastStarvationLogMs = 0;
 	while (true) {
         TtsEntry entry;
         if (!ttsQueue.empty()) {
+			inputWait.setWaiting(false);
             entry = ttsQueue.waitAndPop();
+			starvationTimer.invalidate();
+			lastStarvationLogMs = 0;
             if (!entry.isValid()) {
                 // waitAndPop が Stop 検出で T() を返した場合
                 auto s = PlayStateManager::instance().getPlayState();
@@ -760,8 +825,30 @@ void TtsSynthesisThread::run()
                 continue;
             }
         } else {
+			inputWait.setWaiting(true);
             // キューが空のときだけ Stop チェック（開始直後の誤終了を防ぐ）
             auto currentState = PlayStateManager::instance().getPlayState();
+			if (currentState == PlayState::Play && playbackQueue.empty()) {
+				if (!starvationTimer.isValid()) {
+					starvationTimer.start();
+					lastStarvationLogMs = 0;
+				}
+				const qint64 waited = starvationTimer.elapsed();
+				if (waited >= 10000 && waited - lastStarvationLogMs >= 10000) {
+					lastStarvationLogMs = waited;
+					const QString diag = QString(
+						"[PipelineStall] 発声音声なし %1ms queues mecab=%2 preVV=%3 db=%4 fast=%5 tts=%6 playback=%7 ai=%8 busy=%9 flags=0x%10")
+						.arg(waited).arg(mecabQueue.size()).arg(openjtalkQueue.size())
+						.arg(dbLookupQueue.size()).arg(fastTextQueue.size()).arg(ttsQueue.size())
+						.arg(playbackQueue.size()).arg(aiAnalysisQueue.size())
+						.arg(g_pipelineBusyCount.load()).arg(runFlags.load(), 0, 16);
+					qWarning().noquote() << diag;
+					logQueue.push(diag);
+				}
+			} else {
+				starvationTimer.invalidate();
+				lastStarvationLogMs = 0;
+			}
             if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
                 ttsQueue.clear();
                 break;
@@ -793,6 +880,10 @@ void TtsSynthesisThread::run()
             continue;
         }
 		PipelineBusyGuard busyGuard;  // 音声合成・再生キューpushし終えるまで「処理中」を表明（全文終端の自動Stop誤判定防止）
+		// エントリ取得直後から履歴・ポスト解析投入まで全体を監視する。従来は
+		// セグメント分割後に監視を開始していたため、その手前の停止を観測できなかった。
+		TtsStallTrace stallTrace(entry.lineNumber, entry.originalText.size(), 0);
+		stallTrace.setStage(QStringLiteral("entry-acquired"));
 		// ★ プリ解析カナ vs 合成カナ 不一致ログ
 		if (entry.voicevoxKana != entry.correctedKana) {
 			qDebug() << "[KanaDiff] L:" << entry.lineNumber
@@ -818,16 +909,33 @@ void TtsSynthesisThread::run()
 				// 再推定で握り潰される問題の検証用）。
 				VoiceVoxTtsEngine* vvEngine = dynamic_cast<VoiceVoxTtsEngine*>(engine);
 				// ンテウト/ンテク でセグメント分割 → 個別合成 → WAV結合 + 無音挿入
-				for (const PausedSegment& seg : splitOnPauseMarkers(correctedKana, settings.vvox.intonation)) {
+				const QVector<PausedSegment> pausedSegments =
+					splitOnPauseMarkers(correctedKana, settings.vvox.intonation);
+				stallTrace.setSegmentCount(pausedSegments.size());
+				stallTrace.setStage(QStringLiteral("segments-ready"));
+				int segmentIndex = 0;
+				for (const PausedSegment& seg : pausedSegments) {
+					++segmentIndex;
 					QByteArray segWav;
 					QString segVvox;
 					// CPU高負荷時などの一時的なVOICEVOX失敗で文を丸ごと飛ばさないよう、
 					// 少し間隔を空けて同じ経路を再試行する。永久停止を避けるため最大3回。
 					auto synthesizeWithRetry = [&](auto&& fn, const char* route) {
 						for (int attempt = 1; attempt <= 3; ++attempt) {
+							stallTrace.setSegment(segmentIndex, attempt, seg.text.left(80));
+							stallTrace.setStage(QStringLiteral("dispatch-%1").arg(QString::fromLatin1(route)));
+							QElapsedTimer synthTimer;
+							synthTimer.start();
 							segWav.clear();
 							segVvox.clear();
-							if (fn() && !segWav.isEmpty())
+							const bool synthOk = fn() && !segWav.isEmpty();
+							stallTrace.setStage(QStringLiteral("returned-%1").arg(QString::fromLatin1(route)));
+							if (synthTimer.elapsed() >= 10000) {
+								logQueue.push(QString("[PipelineWait] VoiceVox合成 %1ms route=%2 attempt=%3 line=%4 text=%5")
+								              .arg(synthTimer.elapsed()).arg(route).arg(attempt)
+								              .arg(entry.lineNumber).arg(seg.text.left(40)));
+							}
+							if (synthOk)
 								return true;
 							if (attempt < 3) {
 								qWarning() << "VoiceVox temporary failure; retrying"
@@ -874,6 +982,7 @@ void TtsSynthesisThread::run()
 						continue;
 					}
 					vvoxKana += (vvoxKana.isEmpty() ? "" : " ") + segVvox;
+					stallTrace.setStage(QStringLiteral("wav-merge"));
 					if (wavData.isEmpty()) {
 						if (leadingPauseMs > 0) {
 							wavData = makeEmptyWav(segWav);
@@ -894,10 +1003,12 @@ void TtsSynthesisThread::run()
 				}
 				if (!wavData.isEmpty())
 				{
+					stallTrace.setStage(QStringLiteral("playback-queue-wait"));
 					// 再生キューに追加（historyIndexを紐付け、チャンク単位反転用にoriginalText/rawOriginalText/chunkIdも保持）
 					PlaybackEntry pbEntry(wavData, entry.lineNumber, playbackHistory.currentIndex(),
 										  entry.originalText, entry.rawOriginalText, entry.chunkId);
 					while (playbackQueue.full()) {
+						outputBackpressure.setWaiting(true);
 						if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 							PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 							ttsQueue.clear();  // 不要なテキストは破棄
@@ -906,7 +1017,10 @@ void TtsSynthesisThread::run()
 						}
 						QThread::msleep(10);
 					}
+					outputBackpressure.setWaiting(false);
+					stallTrace.setStage(QStringLiteral("playback-queue-push"));
 					playbackQueue.push(pbEntry);
+					stallTrace.setStage(QStringLiteral("playback-queue-pushed"));
 					qDebug() << "TtsSynthesisThread::run()push:" << entry.lineNumber;
 				}
 			}
@@ -926,6 +1040,7 @@ void TtsSynthesisThread::run()
 			}
 			// 再生済み履歴に追加（soundOutputSkip有無に関わらず記録）
 			{
+				stallTrace.setStage(QStringLiteral("history-current"));
 				const PlaybackHistoryEntry previousHistory = playbackHistory.current();
 				PlaybackHistoryEntry he;
 				he.lineNumber   = entry.lineNumber;
@@ -935,14 +1050,18 @@ void TtsSynthesisThread::run()
 				he.mecabKana     = entry.mecabKana;
 				he.mecabBaseForm = entry.mecabBaseForm;
 				he.voicevoxKana  = entry.voicevoxKana;
-				if (ProfileManager::instance().settings().other.misreadAutoCollectionEnabled)
-					enqueueKnownMisreadOccurrence(he, previousHistory, entry.dbCorrected);
+				if (ProfileManager::instance().settings().other.misreadAutoCollectionEnabled) {
+					stallTrace.setStage(QStringLiteral("misread-auto-collection-schedule"));
+					scheduleKnownMisreadOccurrence(he, previousHistory, entry.dbCorrected);
+				}
+				stallTrace.setStage(QStringLiteral("history-push"));
 				playbackHistory.push(he);
 				qDebug() << "[HistoryNav] push line=" << he.lineNumber << "text=" << he.originalText << "size=" << playbackHistory.size();
 			}
 			// 学習用ポスト処理が有効な場合だけ誤読峻別キューへ積む。
 			// 通常のリアルタイム読み補正は、この処理より前ですでに完了している。
 			if (ProfileManager::instance().settings().other.misreadPostProcessingEnabled) {
+				stallTrace.setStage(QStringLiteral("analysis-post-prepare"));
 				AiAnalysisEntry aiEntry;
 				aiEntry.originalText	= entry.originalText;
 				aiEntry.mecabKana		= entry.mecabKana;
@@ -953,8 +1072,18 @@ void TtsSynthesisThread::run()
 				aiEntry.prevChunkTailPosid = entry.prevChunkTailPosid;
 				aiEntry.jumanMap		= entry.jumanMap;   // Juman++結果を引き継ぐ（再呼び出し不要）
 				aiEntry.sourceType		= AiAnalysisEntry::KanaMismatch;
-				aiAnalysisQueue.pushWait(aiEntry);  // 満杯なら Stop まで待機（ドロップしない）
+				// ポスト解析は低優先度の学習処理。長時間 Pause で満杯になっても、
+				// TTS を待たせると playbackQueue=0 のまま循環待ちになるため待機しない。
+				stallTrace.setStage(QStringLiteral("analysis-post-queue"));
+				if (!aiAnalysisQueue.tryPush(aiEntry)) {
+					const QString message = QStringLiteral(
+						"[AnalysisPost] queue-full: optional post analysis skipped line=%1")
+						.arg(entry.lineNumber);
+					qWarning().noquote() << message;
+					logQueue.push(message);
+				}
 			}
+			stallTrace.setStage(QStringLiteral("entry-complete"));
         }
     }
 	if (naturalCompletion && settings.other.misreadAutoCollectionEnabled)

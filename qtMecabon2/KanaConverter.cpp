@@ -852,7 +852,7 @@ QString KanaConverter::convertNumericText(const QString& originalText)
         // 除外方針と揃える。丈が続く「分」（例：七分丈）は1文字分の連続では{2,}に
         // マッチしないため、ここでは考慮不要。
         static const QString josushiMulti = QString::fromUtf8(
-            "人個匹尾杯分秒曲膳枚歩羽冊本着台頭年男女割巻");
+            "人個匹尾杯分秒曲膳枚歩羽冊本着台頭年男女割巻回");
         QString pattern = QStringLiteral(u"[一二三四五六七八九十百千]{2,}(?=[") + josushiMulti + QStringLiteral(u"])");
         QRegularExpression reRun(pattern);
         QRegularExpressionMatchIterator runIt = reRun.globalMatch(result);
@@ -873,7 +873,7 @@ QString KanaConverter::convertNumericText(const QString& originalText)
         };
         // 助数詞リスト（後から追加可能）
         static const QString josushi = QString::fromUtf8(
-            "人個匹尾杯分秒曲膳枚歩羽冊本着台頭年男女割巻日");
+            "人個匹尾杯分秒曲膳枚歩羽冊本着台頭年男女割巻回日");
         for (const auto& kd : kanjiDigits) {
             for (int ji = 0; ji < josushi.size(); ++ji) {
                 // 「一日」は日付(1日=ツイタチ)と期間(一日=イチニチ)で読みが文脈依存のため、
@@ -1158,11 +1158,14 @@ QString KanaConverter::convertNumericText(const QString& originalText)
             { "男",  "ナン" },  // 三男→サンナン、四男→ヨンナン
             { "女",  "ジョ" },  // 三女→サンジョ、四女→ヨンジョ
             { "割",  "ワリ" },  // 二割→ニワリ、三割→サンワリ
+            // 数字＋回はMeCabへ渡す前に確定する。「二回のみ」が汚染語彙
+            // 「回のみ（回し飲み/マワシノミ）」へ結合されるのを防ぐ。
+            { "回",  "カイ" },
             // 話は事前カナ化すると「32話」→「サンジュウニワ」の再解析時に
             // 辞書内の別語「傘寿(サンジュ)」+「ウニ」と偶然衝突し誤分割する
             // （32のときのみ発生）。数字が独立トークンのままMeCab解析される
             // ため、MecabParserThreadのpendingNumber汎用フォールバック
-            // （回・ヶ月等と同じ経路）に任せれば正しく読める。ここには含めない。
+            // （ヶ月等と同じ経路）に任せれば正しく読める。ここには含めない。
         };
         for (const auto& j : josushiTable) {
             QString kanji = QString::fromUtf8(j.kanji);

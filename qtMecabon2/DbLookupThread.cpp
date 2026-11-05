@@ -1,6 +1,7 @@
 // DbLookupThread.cpp
 #include "DbLookupThread.h"
 #include "Globals.h"
+#include "PipelineWaitTrace.h"
 #include "DbResultMap.h"
 #include "VocabularyDb.h"
 #include "ContextReadingDb.h"
@@ -55,9 +56,11 @@ void DbLookupThread::run()
     BertHomographPredictor* bertPredictor = getBertHomographPredictor(ProfileManager::bertModelDir());
     dbLookupQueue.clear();
 
+    PipelineWaitTrace inputWait("DbLookup", "dbLookupQueue-empty");
     while (true) {
         DbLookupEntry entry;
         if (!dbLookupQueue.tryPop(entry, 100)) {
+			inputWait.setWaiting(true);
             auto s = PlayStateManager::instance().getPlayState();
             if (s == PlayState::Stop || s == PlayState::PreStop) {
                 dbLookupQueue.clear();
@@ -66,6 +69,7 @@ void DbLookupThread::run()
             QThread::msleep(10);
             continue;
         }
+		inputWait.setWaiting(false);
         if (!entry.isValid()) continue;
         PipelineBusyGuard busyGuard;  // 処理中を表明（全文終端の自動Stop誤判定防止）
 
@@ -93,10 +97,28 @@ void DbLookupThread::run()
             // 「謁見の間」「応接の間」等の部屋名はマ固定。
             // BERT/ContextReadingDbのどちらよりも先に適用し、表層列と基本形列の
             // どちらで渡されても判定できるようにする。
-            const QString prev1 = i >= 1 ? surfaces.value(i - 1) : QString();
-            const QString prev2 = i >= 2 ? surfaces.value(i - 2) : QString();
-            const QString basePrev1 = i >= 1 ? bases.value(i - 1) : QString();
-            const QString basePrev2 = i >= 2 ? bases.value(i - 2) : QString();
+            // チャンク先頭でも前置語を失わない。特に「討滅せし｜者」のような
+            // 境界では、同一チャンク内だけを見ると者=シャ保護が先に成立して
+            // ContextReadingDbへ到達できず、モノへ戻せなかった。
+            const auto prevSurfaceAt = [&](int distance) -> QString {
+                const int idx = i - distance;
+                if (idx >= 0)
+                    return surfaces.value(idx);
+                const int tailIdx = -idx - 1; // i=0,distance=1 -> 境界直前[0]
+                return entry.prevChunkTailSurfaces.value(tailIdx);
+            };
+            const auto prevBaseAt = [&](int distance) -> QString {
+                const int idx = i - distance;
+                if (idx >= 0)
+                    return bases.value(idx);
+                // 境界越しには基本形列がないので、表層を同等の判定材料として使う。
+                const int tailIdx = -idx - 1;
+                return entry.prevChunkTailSurfaces.value(tailIdx);
+            };
+            const QString prev1 = prevSurfaceAt(1);
+            const QString prev2 = prevSurfaceAt(2);
+            const QString basePrev1 = prevBaseAt(1);
+            const QString basePrev2 = prevBaseAt(2);
 
             // 「目撃 者」「容疑 者」など、MeCabが接尾的な「者=シャ」を既に
             // 正しく選んでいる場合は、BERT/文脈DB/語彙DBで「モノ」へ逆補正しない。
@@ -112,7 +134,19 @@ void DbLookupThread::run()
             // 語だけはモノを優先し、それ以外の目撃者・従事者等は従来どおり守る。
             static const QSet<QString> monoPersonPrev = {
                 QStringLiteral("強き"), QStringLiteral("よそ"),
-                QStringLiteral("人気"), QStringLiteral("親不孝")
+                QStringLiteral("人気"), QStringLiteral("親不孝"),
+                QStringLiteral("若"), QStringLiteral("働き"),
+                QStringLiteral("卑怯"), QStringLiteral("曲"),
+                QStringLiteral("愚か"), QStringLiteral("怠け"),
+                QStringLiteral("馬鹿"), QStringLiteral("ばか"),
+                QStringLiteral("変わり"), QStringLiteral("変り"),
+                QStringLiteral("嫌われ"), QStringLiteral("流れ"),
+                QStringLiteral("荒くれ"), QStringLiteral("ならず"),
+                QStringLiteral("小心"), QStringLiteral("臆病"),
+                QStringLiteral("正直"), QStringLiteral("不器用"),
+                // 古典的連体形「～せし者／～し者」は行為をした人を指すモノ。
+                // 誤読例: 討滅せし者、討伐せし者、選ばれし者。
+                QStringLiteral("せし"), QStringLiteral("し")
             };
             const bool forceMonoPerson = surface == QStringLiteral("者")
                 && (monoPersonPrev.contains(prev1) || monoPersonPrev.contains(basePrev1));
@@ -143,18 +177,67 @@ void DbLookupThread::run()
             const QString baseNext1 = i + 1 < bases.size() ? bases.value(i + 1) : QString();
             const QString next2 = i + 2 < n ? surfaces.value(i + 2) : QString();
             const QString baseNext2 = i + 2 < bases.size() ? bases.value(i + 2) : QString();
+            const QString next3 = i + 3 < n ? surfaces.value(i + 3) : QString();
 
             // 確認済み誤読レポートのうち、表層と隣接条件だけで読みが一意になるもの。
             // BERT/文脈DBより先に限定適用し、同形異音の一般用法へ波及させない。
             const bool prevIsNumber = i > 0 && i - 1 < entry.mecabPosid.size()
                 && entry.mecabPosid[i - 1] == 48;
+            // JMdictで「代名詞等＋等」の末尾がラになることを確認した語だけ。
+            // 一等・上等・高等・同等等のトウ読みには波及させない。
+            static const QSet<QString> raPronounPrefixes = {
+                QStringLiteral("我"), QStringLiteral("吾"), QStringLiteral("俺"),
+                QStringLiteral("僕"), QStringLiteral("儂"), QStringLiteral("君"),
+                QStringLiteral("奴"), QStringLiteral("彼"), QStringLiteral("彼女"),
+                QStringLiteral("彼奴"), QStringLiteral("御前"), QStringLiteral("汝"),
+                QStringLiteral("私"), QStringLiteral("此"), QStringLiteral("これ"),
+                QStringLiteral("それ"), QStringLiteral("こいつ"), QStringLiteral("そいつ"),
+                QStringLiteral("あいつ"), QStringLiteral("やつ"), QStringLiteral("うち"),
+                QStringLiteral("おのれ"), QStringLiteral("おまえ")
+            };
+            const bool isRaPronounPrefix = raPronounPrefixes.contains(prev1)
+                || raPronounPrefixes.contains(basePrev1);
             QString confirmedReading;
-            if (surface == QStringLiteral("強い") && next1.startsWith(QStringLiteral("られ")))
+            // 「行っ」は「行く／行う」の両方に現れるため、表層だけの既定値で
+            // 決めない。格助詞と目的語・経路を先に見て、明確な用法だけ確定する。
+            // 「斜め上を行く」のように「を」を取る移動用法もあるので、単純な
+            // 「直前が『を』ならオコナッ」という旧DB条件には戻さない。
+            static const QSet<QString> movementPathObjects = {
+                QStringLiteral("道"), QStringLiteral("街道"), QStringLiteral("大通り"),
+                QStringLiteral("通り"), QStringLiteral("路地"), QStringLiteral("廊下"),
+                QStringLiteral("斜め上"), QStringLiteral("上"), QStringLiteral("先")
+            };
+            static const QSet<QString> movementFollowingActions = {
+                QStringLiteral("み"), QStringLiteral("来"), QStringLiteral("帰り"),
+                QStringLiteral("帰っ"), QStringLiteral("捕獲"), QStringLiteral("教え")
+            };
+            const bool isMovementPathObject = prev1 == QStringLiteral("を")
+                && (movementPathObjects.contains(prev2) || movementPathObjects.contains(basePrev2));
+            const bool isConductObject = prev1 == QStringLiteral("を") && !isMovementPathObject;
+            const bool isMovementDestination = prev1 == QStringLiteral("に")
+                || prev1 == QStringLiteral("へ") || prev1 == QStringLiteral("まで")
+                || ((prev1 == QStringLiteral("と") || basePrev1 == QStringLiteral("と"))
+                    && (prev2 == QStringLiteral("へ") || basePrev2 == QStringLiteral("へ")));
+            const bool isMovementAuxiliary = prev1 == QStringLiteral("て")
+                || prev1 == QStringLiteral("で");
+            const bool isMovementSequence = next1 == QStringLiteral("て")
+                && movementFollowingActions.contains(next2);
+            if (surface == QStringLiteral("行っ")
+                && (isMovementDestination || isMovementPathObject
+                    || isMovementAuxiliary || (!isConductObject && isMovementSequence)))
+                confirmedReading = QStringLiteral("イッ");
+            else if (surface == QStringLiteral("行っ") && isConductObject)
+                confirmedReading = QStringLiteral("オコナッ");
+            else if (surface == QStringLiteral("強い") && next1.startsWith(QStringLiteral("られ")))
                 confirmedReading = QStringLiteral("シイ");
             else if (surface == QStringLiteral("通") && prevIsNumber)
                 confirmedReading = QStringLiteral("ツウ");
             else if (surface == QStringLiteral("人") && prevIsNumber)
                 confirmedReading = QStringLiteral("ニン");
+            else if (surface == QStringLiteral("回") && prevIsNumber)
+                confirmedReading = QStringLiteral("カイ");
+            else if (surface == QStringLiteral("回のみ") && prevIsNumber)
+                confirmedReading = QStringLiteral("カイノミ");
             else if (surface == QStringLiteral("所")
                      && (prev1 == QStringLiteral("つっこみ") || basePrev1 == QStringLiteral("つっこみ")))
                 confirmedReading = QStringLiteral("ドコロ");
@@ -165,16 +248,14 @@ void DbLookupThread::run()
             else if (surface == QStringLiteral("下")
                      && (next1 == QStringLiteral("僕") || baseNext1 == QStringLiteral("僕")))
                 confirmedReading = QStringLiteral("ゲ");
+            else if (surface == QStringLiteral("等") && isRaPronounPrefix)
+                confirmedReading = QStringLiteral("ラ");
             else if (surface == QStringLiteral("等")
                      && (next1 == QStringLiteral("を") || baseNext1 == QStringLiteral("を")))
                 confirmedReading = QStringLiteral("ナド");
             else if (surface == QStringLiteral("我")
                      && (next1 == QStringLiteral("等") || baseNext1 == QStringLiteral("等")))
                 confirmedReading = QStringLiteral("ワレ");
-            else if (surface == QStringLiteral("等")
-                     && (prev1 == QStringLiteral("我") || basePrev1 == QStringLiteral("我")
-                         || prev1 == QStringLiteral("奴") || basePrev1 == QStringLiteral("奴")))
-                confirmedReading = QStringLiteral("ラ");
             else if (surface == QStringLiteral("髪") && originalReading == QStringLiteral("ガミ")
                      && (prev1.endsWith(QStringLiteral("黒い")) || basePrev1.endsWith(QStringLiteral("黒い"))))
                 confirmedReading = QStringLiteral("カミ");
@@ -242,6 +323,151 @@ void DbLookupThread::run()
             else if (surface == QStringLiteral("方")
                      && (prev1 == QStringLiteral("一") || basePrev1 == QStringLiteral("一")))
                 confirmedReading = QStringLiteral("ポウ");
+            // 誤読レポートの限定補正。トークンの結合・削除は行わず、
+            // 完全な隣接表層が一致したスロットの読みだけを置換する。
+            else if (surface == QStringLiteral("魔") && next1 == QStringLiteral("攻"))
+                confirmedReading = QStringLiteral("マ");
+            else if (surface == QStringLiteral("攻") && prev1 == QStringLiteral("魔"))
+                confirmedReading = QStringLiteral("コウ");
+            else if (surface == QStringLiteral("焼") && next1 == QStringLiteral("滅"))
+                confirmedReading = QStringLiteral("ショウ");
+            else if (surface == QStringLiteral("滅") && prev1 == QStringLiteral("焼"))
+                confirmedReading = QStringLiteral("メツ");
+            else if (surface == QStringLiteral("殺") && next1 == QStringLiteral("刀"))
+                confirmedReading = QStringLiteral("サツ");
+            else if (surface == QStringLiteral("刀") && prev1 == QStringLiteral("殺"))
+                confirmedReading = QStringLiteral("トウ");
+            else if (surface == QStringLiteral("水") && next1 == QStringLiteral("竜")
+                     && next2 == QStringLiteral("族"))
+                confirmedReading = QStringLiteral("スイ");
+            else if (surface == QStringLiteral("竜") && prev1 == QStringLiteral("水")
+                     && next1 == QStringLiteral("族"))
+                confirmedReading = QStringLiteral("リュウ");
+            else if (surface == QStringLiteral("一") && next1 == QStringLiteral("期")
+                     && next2 == QStringLiteral("一"))
+                confirmedReading = QStringLiteral("イチ");
+            else if (surface == QStringLiteral("期") && prev1 == QStringLiteral("一")
+                     && next1 == QStringLiteral("一") && next2 == QStringLiteral("会"))
+                confirmedReading = QStringLiteral("ゴ");
+            else if (surface == QStringLiteral("一") && prev1 == QStringLiteral("期")
+                     && prev2 == QStringLiteral("一") && next1 == QStringLiteral("会"))
+                confirmedReading = QStringLiteral("イチ");
+            else if (surface == QStringLiteral("会") && prev1 == QStringLiteral("一")
+                     && prev2 == QStringLiteral("期"))
+                confirmedReading = QStringLiteral("エ");
+            else if (surface == QStringLiteral("大事") && prev1 == QStringLiteral("かなり")
+                     && next1 == QStringLiteral("に") && next2 == QStringLiteral("なっ"))
+                confirmedReading = QStringLiteral("オオゴト");
+            else if (surface == QStringLiteral("弾か") && prev2 == QStringLiteral("って")
+                     && next1 == QStringLiteral("れ"))
+                confirmedReading = QStringLiteral("ハジカ");
+            else if (surface == QStringLiteral("一") && prev1 == QStringLiteral("の")
+                     && next1 == QStringLiteral("声"))
+                confirmedReading = QStringLiteral("ヒト");
+            else if (surface == QStringLiteral("声") && prev1 == QStringLiteral("一")
+                     && prev2 == QStringLiteral("の"))
+                confirmedReading = QStringLiteral("コエ");
+            else if (surface == QStringLiteral("我") && next1 == QStringLiteral("に")
+                     && (next2 == QStringLiteral("返る") || baseNext2 == QStringLiteral("返る")))
+                confirmedReading = QStringLiteral("ワレ");
+            else if (surface == QStringLiteral("数") && next1 == QStringLiteral("こそ"))
+                confirmedReading = QStringLiteral("カズ");
+            else if (surface == QStringLiteral("正しき")
+                     && originalReading == QStringLiteral("セイシキ"))
+                confirmedReading = QStringLiteral("タダシキ");
+            else if (surface == QStringLiteral("時")
+                     && (prev1 == QStringLiteral("プレイ")
+                         || prev1 == QStringLiteral("ソロプレイ")))
+                confirmedReading = QStringLiteral("ジ");
+            else if (surface == QStringLiteral("干物") && prev1 == QStringLiteral("の")
+                     && prev2 == QStringLiteral("魚"))
+                confirmedReading = QStringLiteral("ヒモノ");
+            else if (surface == QStringLiteral("港町") && next1 == QStringLiteral("アクアス"))
+                confirmedReading = QStringLiteral("ミナトマチ");
+            else if (surface == QStringLiteral("命") && next1 == QStringLiteral("を")
+                     && next2 == QStringLiteral("優先"))
+                confirmedReading = QStringLiteral("イノチ");
+            else if (surface == QStringLiteral("一文字") && prev1 == QStringLiteral("斬"))
+                confirmedReading = QStringLiteral("イチモンジ");
+            else if (surface == QStringLiteral("生") && next1 == QStringLiteral("の")
+                     && next2 == QStringLiteral("食材"))
+                confirmedReading = QStringLiteral("ナマ");
+            else if (surface == QStringLiteral("酒") && next1 == QStringLiteral("を")
+                     && next2.startsWith(QStringLiteral("くみかわし")))
+                confirmedReading = QStringLiteral("サケ");
+            else if (surface == QStringLiteral("側") && prev1 == QStringLiteral("が")
+                     && prev2 == QStringLiteral("私") && next1 == QStringLiteral("に"))
+                confirmedReading = QStringLiteral("ソバ");
+            else if (surface == QStringLiteral("土") && next1 == QStringLiteral("を"))
+                confirmedReading = QStringLiteral("ツチ");
+            else if (surface == QStringLiteral("水分") && next1 == QStringLiteral("身")
+                     && next2 == QStringLiteral("の"))
+                confirmedReading = QStringLiteral("ミズブン");
+            else if (surface == QStringLiteral("身") && prev1 == QStringLiteral("水分")
+                     && next1 == QStringLiteral("の"))
+                confirmedReading = QStringLiteral("シン");
+            else if (surface == QStringLiteral("主") && prev1 == QStringLiteral("の")
+                     && prev2 == QStringLiteral("近海") && next1 == QStringLiteral("を"))
+                confirmedReading = QStringLiteral("ヌシ");
+            else if (surface == QStringLiteral("大海") && next1 == QStringLiteral("蛇"))
+                confirmedReading = QStringLiteral("オオウミ");
+            else if (surface == QStringLiteral("一") && next1 == QStringLiteral("目")
+                     && next2 == QStringLiteral("で"))
+                confirmedReading = QStringLiteral("ヒト");
+            else if (surface == QStringLiteral("目") && prev1 == QStringLiteral("一")
+                     && next1 == QStringLiteral("で"))
+                confirmedReading = QStringLiteral("メ");
+            else if (surface == QStringLiteral("イチ") && next1 == QStringLiteral("か")
+                     && next2 == QStringLiteral("月"))
+                confirmedReading = QStringLiteral("イッ");
+            else if (surface == QStringLiteral("月") && prev1 == QStringLiteral("か")
+                     && prev2 == QStringLiteral("イチ"))
+                confirmedReading = QStringLiteral("ゲツ");
+            else if (surface == QStringLiteral("一") && next1 == QStringLiteral("生")
+                     && next2.startsWith(QStringLiteral("過ごし")))
+                confirmedReading = QStringLiteral("イッ");
+            else if (surface == QStringLiteral("生") && prev1 == QStringLiteral("一")
+                     && next1.startsWith(QStringLiteral("過ごし")))
+                confirmedReading = QStringLiteral("ショウ");
+            else if (surface == QStringLiteral("傾げ") && prev1 == QStringLiteral("を")
+                     && prev2 == QStringLiteral("首"))
+                confirmedReading = QStringLiteral("カシゲ");
+            else if (surface == QStringLiteral("関") && next1 == QStringLiteral("門"))
+                confirmedReading = QStringLiteral("カン");
+            else if (surface == QStringLiteral("門") && prev1 == QStringLiteral("関"))
+                confirmedReading = QStringLiteral("モン");
+            else if (surface == QStringLiteral("元") && next1 == QStringLiteral("気")
+                     && next2 == QStringLiteral("に"))
+                confirmedReading = QStringLiteral("ゲン");
+            else if (surface == QStringLiteral("気") && prev1 == QStringLiteral("元")
+                     && next1 == QStringLiteral("に"))
+                confirmedReading = QStringLiteral("キ");
+            else if (surface == QStringLiteral("市場") && next1 == QStringLiteral("に")
+                     && next2.startsWith(QStringLiteral("行き")))
+                confirmedReading = QStringLiteral("イチバ");
+            else if (surface == QStringLiteral("仇") && prev1 == QStringLiteral("を")
+                     && prev2 == QStringLiteral("恩") && next1 == QStringLiteral("で"))
+                confirmedReading = QStringLiteral("アダ");
+            else if (surface == QStringLiteral("宝物") && prev1 == QStringLiteral("の")
+                     && prev2 == QStringLiteral("わたし"))
+                confirmedReading = QStringLiteral("タカラモノ");
+            else if (surface == QStringLiteral("畳") && prevIsNumber)
+                confirmedReading = QStringLiteral("ジョウ");
+            else if (surface == QStringLiteral("堪え")
+                     && next1.startsWith(QStringLiteral("切れ")))
+                confirmedReading = QStringLiteral("コラエ");
+            else if (surface == QStringLiteral("一") && next1 == QStringLiteral("月")
+                     && next2 == QStringLiteral("の") && next3 == QStringLiteral("給料"))
+                confirmedReading = QStringLiteral("ヒト");
+            else if (surface == QStringLiteral("月") && prev1 == QStringLiteral("一")
+                     && next1 == QStringLiteral("の") && next2 == QStringLiteral("給料"))
+                confirmedReading = QStringLiteral("ツキ");
+            else if (surface == QStringLiteral("塩水")
+                     && next1.startsWith(QStringLiteral("入れ")))
+                confirmedReading = QStringLiteral("シオミズ");
+            else if (surface == QStringLiteral("分") && prev1 == QStringLiteral("の")
+                     && prev2 == QStringLiteral("ここ") && next1 == QStringLiteral("だけ"))
+                confirmedReading = QStringLiteral("ブン");
             if (!confirmedReading.isEmpty()) {
                 g_dbResultMap.insert(entry.chunkId, i, confirmedReading);
                 qDebug() << "[DbLookupThread] confirmed misread guard:"
@@ -429,13 +655,22 @@ void DbLookupThread::run()
                      << "pos=" << ctxQuery.pos
                      << "prevPos=" << ctxQuery.prevPos << "prevSurf=" << ctxQuery.prevSurface
                      << "nextPos=" << ctxQuery.nextPos << "nextSurf=" << ctxQuery.nextSurface;
-            QString ctxReading = ctxDb.lookup(ctxQuery);
+            bool ctxDecided = false;
+            QString ctxReading = ctxDb.lookup(ctxQuery, &ctxDecided);
             if (!ctxReading.isEmpty()) {
                 QString reading = KanaConverter::hiraganaToKatakana(ctxReading);
                 g_dbResultMap.insert(entry.chunkId, i, reading);
                 qDebug() << "[DbLookupThread] ctx hit:" << surface << "->" << reading;
                 if (ProfileManager::instance().settings().other.showReadingLog)
                     logQueue.push(QString("[DB補正/文脈] %1 → %2").arg(surface, reading));
+                continue;
+            }
+
+            // 文脈DBが元のMeCab読みを支持した場合は「補正なし」だが判定済み。
+            // 空文字を未判定扱いして後段のVocabularyDbで逆補正しない。
+            if (ctxDecided) {
+                qDebug() << "[DbLookupThread] ctx keep original:" << surface
+                         << "reading=" << ctxQuery.originalReading;
                 continue;
             }
 

@@ -2,6 +2,7 @@
 #include "fasttextthread.h"
 #include "PlayState.h"
 #include "Globals.h"
+#include "PipelineWaitTrace.h"
 #include "DbResultMap.h"
 #include "KanaConverter.h"
 #include "profilemanager.h"
@@ -399,9 +400,12 @@ bool retcode = false;
 #endif 
 	fastTextQueue.clear();  // 残っている入力を破棄
 	runFlags.fetch_or(Thread_FastText);
+	PipelineWaitTrace outputBackpressure("FastText", "ttsQueue-full");
+    PipelineWaitTrace inputWait("FastText", "fastTextQueue-empty");
     while (true) {
         FastTextEntry entry;
         if (!fastTextQueue.tryPop(entry, 100)) {
+			inputWait.setWaiting(true);
             // キューが空のときだけ Stop チェック
             auto currentState = PlayStateManager::instance().getPlayState();
             if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
@@ -411,6 +415,7 @@ bool retcode = false;
             QThread::msleep(10);
             continue;
         }
+		inputWait.setWaiting(false);
 
         if (!entry.isValid()) {
             continue;
@@ -572,9 +577,20 @@ bool retcode = false;
                 // 文脈非依存の既定値モノで上書きしない。
                 static const QSet<QString> monoPersonPrev = {
                     QStringLiteral("強き"), QStringLiteral("よそ"),
-                    QStringLiteral("人気"), QStringLiteral("親不孝")
+                    QStringLiteral("人気"), QStringLiteral("親不孝"),
+                    QStringLiteral("若"), QStringLiteral("働き"),
+                    QStringLiteral("卑怯"), QStringLiteral("曲"),
+                    QStringLiteral("愚か"), QStringLiteral("怠け"),
+                    QStringLiteral("馬鹿"), QStringLiteral("ばか"),
+                    QStringLiteral("変わり"), QStringLiteral("変り"),
+                    QStringLiteral("嫌われ"), QStringLiteral("流れ"),
+                    QStringLiteral("荒くれ"), QStringLiteral("ならず"),
+                    QStringLiteral("小心"), QStringLiteral("臆病"),
+                    QStringLiteral("正直"), QStringLiteral("不器用"),
+                    QStringLiteral("せし"), QStringLiteral("し")
                 };
-                const QString personPrev = i > 0 ? surfaces[i - 1] : QString();
+                // チャンク先頭の「者」も、境界直前の語を使ってモノ／シャを判定する。
+                const QString personPrev = i > 0 ? surfaces[i - 1] : entry.prevChunkTailSurface;
                 const bool isVerifiedMonoPerson = surfaces[i] == QStringLiteral("者")
                     && monoPersonPrev.contains(personPrev);
                 const bool isPersonSuffixSha = surfaces[i] == QStringLiteral("者")
@@ -775,6 +791,7 @@ bool retcode = false;
         }
 
 		while (ttsQueue.full()) {
+			outputBackpressure.setWaiting(true);
 			if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 				PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 				fastTextQueue.clear();  // 残っている入力を破棄
@@ -783,7 +800,8 @@ bool retcode = false;
 			}
 			QThread::msleep(10);
 		}
-		ttsQueue.push(ttsEntry);
+		outputBackpressure.setWaiting(false);
+        ttsQueue.push(ttsEntry);
         qDebug() << "[FastTextThread] pushed TtsEntry for line" << ttsEntry.lineNumber;
 //        QCoreApplication::processEvents();  // ★ QueuedConnection での slot 呼び出しを処理
 //        QThread::msleep(5);

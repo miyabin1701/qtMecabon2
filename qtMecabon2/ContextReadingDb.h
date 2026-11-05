@@ -69,7 +69,9 @@ public:
     // 候補がある場合は空文字列を返し、DBで無理に上書きしない。元読みが候補に無い
     // 既存の意図的なデフォルト補正は従来のconfidence/登録順で選ぶ。
     // 戻り値: ヒットした reading (空文字列=ミス)
-    QString lookup(const ContextQuery& query);
+    // decided=true は、戻り値が空でも文脈条件が元のMeCab読みを支持したことを表す。
+    // 呼び出し側はその場合、後段DBで読みを上書きしてはいけない。
+    QString lookup(const ContextQuery& query, bool* decided = nullptr);
 
     QVector<ContextReading> getAll();
     bool remove(qint64 id);

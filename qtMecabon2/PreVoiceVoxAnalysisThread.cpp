@@ -6,6 +6,7 @@
 #include "profilemanager.h"
 #include "KanaConverter.h"
 #include "Jumanpp.h"
+#include "PipelineWaitTrace.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QProcess>
@@ -14,6 +15,7 @@
 #include <QTextStream>
 #include <QtConcurrent>
 #include <QFuture>
+#include <QElapsedTimer>
 
 // juman_correct.txt をアプリフォルダからロードして返す（起動後初回のみ読み込み）
 const QSet<QString>& jumanCorrectSet()
@@ -91,8 +93,11 @@ void PreVoiceVoxAnalysisThread::run()
 	ttsQueue.clear();  // 不要なテキストは破棄
 
 	runFlags.fetch_or(Thread_VoiceVox);
+	PipelineWaitTrace inputWait("PreVoiceVox", "openjtalkQueue-empty");
+	PipelineWaitTrace outputBackpressure("PreVoiceVox", "fastTextQueue-full");
     while (true) {
         if (openjtalkQueue.empty()) {
+			inputWait.setWaiting(true);
             // キューが空のときだけ Stop チェック
             auto currentState = PlayStateManager::instance().getPlayState();
             if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
@@ -102,6 +107,7 @@ void PreVoiceVoxAnalysisThread::run()
             QThread::msleep(10);
             continue;
         }
+		inputWait.setWaiting(false);
 
         PreVoiceVoxEntry entry = openjtalkQueue.waitAndPop();
 		if (!entry.isValid()) continue;
@@ -155,6 +161,8 @@ if (text.isEmpty()) continue;
         qDebug() << "predictKana START:" << text;
 
         QString kanaOutputRaw;
+        QElapsedTimer predictTimer;
+        predictTimer.start();
         if (!wrapper.predictKana(text, kanaOutput, &kanaOutputRaw)) {
             // predictKana失敗時にcontinueで丸ごと読み飛ばすと、「第40話」等の短い見出し行が
             // ログにも音声にも一切現れず「読み上げが消える」不具合になる（原因不明のまま報告されていた）。
@@ -163,6 +171,10 @@ if (text.isEmpty()) continue;
                        << "- falling back to MeCab kana:" << entry.mecabKana;
             kanaOutput = entry.mecabKana;
             kanaOutputRaw.clear();
+        }
+        if (predictTimer.elapsed() >= 10000) {
+            logQueue.push(QString("[PipelineWait] predictKana %1ms line=%2 text=%3")
+                          .arg(predictTimer.elapsed()).arg(entry.lineNumber).arg(text.left(40)));
         }
         qDebug() << "predictKana END:" << kanaOutput;
 
@@ -199,7 +211,13 @@ if (text.isEmpty()) continue;
 		}
 
 		if (hasHomograph && jumanFuture.isValid()) {
+			QElapsedTimer jumanResultTimer;
+			jumanResultTimer.start();
 			QMap<QString, QStringList> jumanMap = jumanFuture.result();
+			if (jumanResultTimer.elapsed() >= 10000) {
+				logQueue.push(QString("[PipelineWait] playback Juman結果待ち %1ms line=%2 text=%3")
+				              .arg(jumanResultTimer.elapsed()).arg(entry.lineNumber).arg(text.left(40)));
+			}
 			QStringList vvParts = kanaOutput.trimmed().split(u' ', Qt::SkipEmptyParts);
 			for (int i = 0; i < surfaces.size() && i < mecabKanas.size(); ++i) {
 				// MeCabとJuman++でトークン境界が異なる場合に対応
@@ -262,6 +280,13 @@ if (text.isEmpty()) continue;
 					: QStringList{combinedJumanReading};
 				if (jumanReadings.isEmpty()) continue;
 				QString jumanReading = jumanReadings.first();
+				// 「飛空場」は航空施設を表す複合語で「ヒクウジョウ」。
+				// 後続が「へ」等の場合にJuman++が単独語の「場=バ」を返しても、
+				// 直前語との複合条件を優先する。
+				if (surfaces[i] == QStringLiteral("場") && i > 0
+				    && surfaces[i - 1] == QStringLiteral("飛空")) {
+					jumanReading = QStringLiteral("ジョオ");
+				}
 				// 「間を持たせる」は、会話などの空白をつなぐという意味の慣用句で「マ」。
 				// Juman++が期間を表す「アイダ」と誤判定することがあり、「間」は
 				// homographSetでJuman++優先のためVoiceVoxの正しい「マ」まで上書きしてしまう。
@@ -277,6 +302,28 @@ if (text.isEmpty()) continue;
 				    && surfaces[i + 1] == QStringLiteral("から")) {
 					jumanReading = QStringLiteral("ナカ");
 				}
+				// 話数・エピソードを表す接尾的な「話」は「ワ」。JMdictと現行CSVで
+				// 「全話・各話・閑話・終話」および数詞+話を確認済み。Juman++は
+				// 分割された単独の「話」を「ハナシ」と解析し、VoiceVoxの正しい読みを
+				// 上書きするため、安全に判定できる直前表層だけここで「ワ」に確定する。
+				// 「昔話・裏話・長話」等の「バナシ」はこの条件に含めない。
+				if (surfaces[i] == QStringLiteral("話")) {
+					QString prevSurface = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
+					static const QSet<QString> waPrefixes = {
+						QStringLiteral("最終"), QStringLiteral("全"), QStringLiteral("各"),
+						QStringLiteral("閑"), QStringLiteral("終")
+					};
+					const QString kanjiNumerals = QStringLiteral("〇零一二三四五六七八九十百千万億兆壱弐参拾");
+					bool isNumeric = !prevSurface.isEmpty();
+					for (const QChar ch : prevSurface) {
+						if (!ch.isDigit() && !kanjiNumerals.contains(ch)) {
+							isNumeric = false;
+							break;
+						}
+					}
+					if (waPrefixes.contains(prevSurface) || isNumeric)
+						jumanReading = QStringLiteral("ワ");
+				}
 				// 国：Juman++の結果は同一チャンク内で「国」が複数回出現すると
 				// surface単位でしか読みを保持しないため、常に最初の出現の読みしか
 				// 取得できない（例:「連合国」→コクの後、単独の「国」も誤ってコクになる）。
@@ -286,20 +333,76 @@ if (text.isEmpty()) continue;
 				// 直前文字種別から直接読みを決定する。
 				if (surfaces[i] == "国") {
 					QString prevTail = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
+					// JMdictで同一表記にコク／クニ（またはグニ）の複数読みがある語は、
+					// 前置語だけで確定せずMeCab/VoiceVoxの文脈判定を維持する。
+					static const QSet<QString> ambiguousCountryPrefixes = {
+						QStringLiteral("北"), QStringLiteral("外"), QStringLiteral("韓"),
+						QStringLiteral("皇"), QStringLiteral("靖"), QStringLiteral("奴"),
+						QStringLiteral("現"), QStringLiteral("日出")
+					};
+					if (ambiguousCountryPrefixes.contains(prevTail)) continue;
+					// JMdictで読みがクニ／グニに一意だった複合語。漢字＋国を一律コクに
+					// すると「島国・山国・雪国・我国・唐国・御国」を壊すため先に保護する。
+					// 北国・外国・韓国・皇国・靖国等は複数読みがあるので含めない。
+					static const QSet<QString> guniCompoundPrefixes = {
+						QStringLiteral("島"), QStringLiteral("山"), QStringLiteral("雪")
+					};
+					static const QSet<QString> kuniCompoundPrefixes = {
+						QStringLiteral("我"), QStringLiteral("唐"), QStringLiteral("御")
+					};
 					QChar prevLastChar = prevTail.isEmpty() ? QChar() : prevTail.back();
 					bool prevIsKanji = !prevLastChar.isNull() &&
 						prevLastChar.unicode() >= 0x4E00 && prevLastChar.unicode() <= 0x9FFF;
 					// 「ニホン国」のようにカタカナ表記の国名（作中の異世界的表記揺れ）＋「国」も
 					// 「日本国」と同じ音読み複合語のためコク。直前文字種別だけでは拾えない例外。
 					bool prevIsKatakanaCountryName = (prevTail == QStringLiteral("ニホン"));
-					jumanReading = (prevIsKanji || prevIsKatakanaCountryName) ? QStringLiteral("コク") : QStringLiteral("クニ");
+					if (guniCompoundPrefixes.contains(prevTail))
+						jumanReading = QStringLiteral("グニ");
+					else if (kuniCompoundPrefixes.contains(prevTail))
+						jumanReading = QStringLiteral("クニ");
+					else
+						jumanReading = (prevIsKanji || prevIsKatakanaCountryName)
+							? QStringLiteral("コク") : QStringLiteral("クニ");
 				}
-				// 札：直前が「円」（一万円札・千円札等の紙幣）ならサツ、それ以外（お札・名札等）はフダ。
-				// 金額+円+札という表記上の規則性で機械的に判定できるため、国と同様にJuman++の
-				// 結果に頼らず直前トークンから直接読みを決定する。
+				// 札：JMdictでサツに一意だった複合語の前置語だけサツ、それ以外はフダ。
+				// お札・出札・手札・落札・高札等は複数読みがあるため固定しない。
 				if (surfaces[i] == "札") {
 					QString prevTail = (i > 0) ? surfaces[i - 1] : entry.prevChunkTailSurface;
-					jumanReading = (prevTail == QStringLiteral("円")) ? QStringLiteral("サツ") : QStringLiteral("フダ");
+					// 同一表記にサツ／フダの両方がある語は前置語だけで固定しない。
+					static const QSet<QString> ambiguousFudaPrefixes = {
+						QStringLiteral("お"), QStringLiteral("御"), QStringLiteral("出"),
+						QStringLiteral("利"), QStringLiteral("手"), QStringLiteral("落"),
+						QStringLiteral("門"), QStringLiteral("高")
+					};
+					if (ambiguousFudaPrefixes.contains(prevTail)) continue;
+					static const QSet<QString> satsuCompoundPrefixes = {
+						QStringLiteral("円"), QStringLiteral("改"), QStringLiteral("入"),
+						QStringLiteral("応"), QStringLiteral("開"), QStringLiteral("検"),
+						QStringLiteral("新"), QStringLiteral("旧"), QStringLiteral("万"),
+						QStringLiteral("ドル"), QStringLiteral("偽"), QStringLiteral("表"),
+						QStringLiteral("鑑")
+					};
+					static const QSet<QString> fudaCompoundPrefixes = {
+						QStringLiteral("値"), QStringLiteral("切り"), QStringLiteral("切"),
+						QStringLiteral("名"), QStringLiteral("山"), QStringLiteral("守り"),
+						QStringLiteral("守"), QStringLiteral("引き"), QStringLiteral("引"),
+						QStringLiteral("張り"), QStringLiteral("張"), QStringLiteral("役"),
+						QStringLiteral("持ち"), QStringLiteral("持"), QStringLiteral("捨て"),
+						QStringLiteral("捨"), QStringLiteral("掛け"), QStringLiteral("数"),
+						QStringLiteral("木"), QStringLiteral("株"), QStringLiteral("棟"),
+						QStringLiteral("正"), QStringLiteral("番号"), QStringLiteral("種"),
+						QStringLiteral("空"), QStringLiteral("立て"), QStringLiteral("立"),
+						QStringLiteral("素"), QStringLiteral("組"), QStringLiteral("絵"),
+						QStringLiteral("花"), QStringLiteral("荷"), QStringLiteral("読み"),
+						QStringLiteral("読"), QStringLiteral("質"), QStringLiteral("赤"),
+						QStringLiteral("辻"), QStringLiteral("迷子"), QStringLiteral("送り"),
+						QStringLiteral("雨"), QStringLiteral("青"), QStringLiteral("香"),
+						QStringLiteral("駒"), QStringLiteral("鬼"), QStringLiteral("黒")
+					};
+					if (satsuCompoundPrefixes.contains(prevTail))
+						jumanReading = QStringLiteral("サツ");
+					else if (fudaCompoundPrefixes.contains(prevTail))
+						jumanReading = QStringLiteral("フダ");
 				}
 				// 角：カク/カド/ツノの3読みが同一品詞（名詞,一般）で競合しており文脈依存の
 				// 判別は困難なため通常はJuman++補正を適用しない（Juman++自体もこの語は
@@ -320,6 +423,27 @@ if (text.isEmpty()) continue;
 					if (i + c < mecabKanas.size()) mecabReading += mecabKanas[i + c];
 				}
 				if (jumanReading == mecabReading) continue;
+				// 「一目で分かる／分かる」は一見しただけで、の意なのでヒトメ。
+				// Juman++の熟語読みイチモクによる上書きを限定的に防ぐ。
+				const int afterJumanKey = i + combinedCount;
+				if (jumanKey == QStringLiteral("一目")
+				    && afterJumanKey + 1 < surfaces.size()
+				    && surfaces[afterJumanKey] == QStringLiteral("で")
+				    && (surfaces[afterJumanKey + 1].startsWith(QStringLiteral("分か"))
+				        || surfaces[afterJumanKey + 1].startsWith(QStringLiteral("わか")))) {
+					jumanReading = QStringLiteral("ヒトメ");
+				}
+				// 「〜て／で行った」は「行く」の移動・継続用法でイッタ。
+				// Juman++が結合形「行った」を「行う」の過去形（オコナッタ）と
+				// 誤判定しても、正しいMeCab/N-best読みを上書きしない。
+				// 「処理を行った」等は直前が「て／で」ではないため対象外。
+				if (surfaces[i] == QStringLiteral("行っ")
+				    && mecabReading.startsWith(QStringLiteral("イッ"))
+				    && i > 0
+				    && (surfaces[i - 1] == QStringLiteral("て")
+				        || surfaces[i - 1] == QStringLiteral("で"))) {
+					continue;
+				}
 				// 様：人名接尾（サマ）としてのMeCab読みを優先、Juman++補正をスキップ
 				// ヴァン様など改行分断でインデックスズレが起きてもサマを保護する
 				if (surfaces[i] == "様") continue;
@@ -554,6 +678,7 @@ if (text.isEmpty()) continue;
         fentry.wavData = nullptr;          // wav は未生成
 
 		while (fastTextQueue.full()) {
+			outputBackpressure.setWaiting(true);
 			if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 				PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 				openjtalkQueue.clear();
@@ -562,6 +687,7 @@ if (text.isEmpty()) continue;
 			}
 			QThread::msleep(10);
 		}
+		outputBackpressure.setWaiting(false);
         fastTextQueue.push(fentry);
 		qDebug() << "PreVoiceVoxAnalysisThread::run()fastTextQueue.push:" << fentry.voicevoxKana;
     }

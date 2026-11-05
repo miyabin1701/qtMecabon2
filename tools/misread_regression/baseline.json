@@ -1,0 +1,3746 @@
+[
+  {
+    "id": "magic_attack",
+    "allow_surface": "魔攻",
+    "expected_reading": "マコウ",
+    "text": "［物攻：364］［防御：16］［魔攻：3613］",
+    "tokens": [
+      {
+        "surface": "［",
+        "reading": "［",
+        "pronunciation": "［",
+        "feature": "記号,括弧開,*,*,*,*,［,［,［,*/*,*"
+      },
+      {
+        "surface": "物",
+        "reading": "モノ",
+        "pronunciation": "モノ",
+        "feature": "名詞,一般,*,*,*,*,物,モノ,モノ,2/2,C4"
+      },
+      {
+        "surface": "攻",
+        "reading": "オサム",
+        "pronunciation": "オサム",
+        "feature": "名詞,固有名詞,人名,名,*,*,攻,オサム,オサム,0/3,C1"
+      },
+      {
+        "surface": "：",
+        "reading": "コロン",
+        "pronunciation": "コロン",
+        "feature": "記号,一般,*,*,*,*,：,コロン,コロン,*/*,*"
+      },
+      {
+        "surface": "3",
+        "reading": "サン",
+        "pronunciation": "3",
+        "feature": "名詞,数,*,*,*,*,3,サン,3,0/0,*"
+      },
+      {
+        "surface": "6",
+        "reading": "ロク",
+        "pronunciation": "6",
+        "feature": "名詞,数,*,*,*,*,6,ロク,6,0/0,*"
+      },
+      {
+        "surface": "4",
+        "reading": "ヨン",
+        "pronunciation": "4",
+        "feature": "名詞,数,*,*,*,*,4,ヨン,4,0/0,*"
+      },
+      {
+        "surface": "］",
+        "reading": "］",
+        "pronunciation": "］",
+        "feature": "記号,括弧閉,*,*,*,*,］,］,］,*/*,*"
+      },
+      {
+        "surface": "［",
+        "reading": "［",
+        "pronunciation": "［",
+        "feature": "記号,括弧開,*,*,*,*,［,［,［,*/*,*"
+      },
+      {
+        "surface": "防御",
+        "reading": "ボウギョ",
+        "pronunciation": "ボーギョ",
+        "feature": "名詞,サ変接続,*,*,*,*,防御,ボウギョ,ボーギョ,1/3,C1"
+      },
+      {
+        "surface": "：",
+        "reading": "コロン",
+        "pronunciation": "コロン",
+        "feature": "記号,一般,*,*,*,*,：,コロン,コロン,*/*,*"
+      },
+      {
+        "surface": "1",
+        "reading": "イチ",
+        "pronunciation": "1",
+        "feature": "名詞,数,*,*,*,*,1,イチ,1,0/0,*"
+      },
+      {
+        "surface": "6",
+        "reading": "ロク",
+        "pronunciation": "6",
+        "feature": "名詞,数,*,*,*,*,6,ロク,6,0/0,*"
+      },
+      {
+        "surface": "］",
+        "reading": "］",
+        "pronunciation": "］",
+        "feature": "記号,括弧閉,*,*,*,*,］,］,］,*/*,*"
+      },
+      {
+        "surface": "［",
+        "reading": "［",
+        "pronunciation": "［",
+        "feature": "記号,括弧開,*,*,*,*,［,［,［,*/*,*"
+      },
+      {
+        "surface": "魔",
+        "reading": "マ",
+        "pronunciation": "マ",
+        "feature": "名詞,一般,*,*,*,*,魔,マ,マ,0/1,C3"
+      },
+      {
+        "surface": "攻",
+        "reading": "オサム",
+        "pronunciation": "オサム",
+        "feature": "名詞,固有名詞,人名,名,*,*,攻,オサム,オサム,0/3,C1"
+      },
+      {
+        "surface": "：",
+        "reading": "コロン",
+        "pronunciation": "コロン",
+        "feature": "記号,一般,*,*,*,*,：,コロン,コロン,*/*,*"
+      },
+      {
+        "surface": "3",
+        "reading": "サン",
+        "pronunciation": "3",
+        "feature": "名詞,数,*,*,*,*,3,サン,3,0/0,*"
+      },
+      {
+        "surface": "6",
+        "reading": "ロク",
+        "pronunciation": "6",
+        "feature": "名詞,数,*,*,*,*,6,ロク,6,0/0,*"
+      },
+      {
+        "surface": "1",
+        "reading": "イチ",
+        "pronunciation": "1",
+        "feature": "名詞,数,*,*,*,*,1,イチ,1,0/0,*"
+      },
+      {
+        "surface": "3",
+        "reading": "サン",
+        "pronunciation": "3",
+        "feature": "名詞,数,*,*,*,*,3,サン,3,0/0,*"
+      },
+      {
+        "surface": "］",
+        "reading": "］",
+        "pronunciation": "］",
+        "feature": "記号,括弧閉,*,*,*,*,］,］,］,*/*,*"
+      }
+    ]
+  },
+  {
+    "id": "important_serious",
+    "allow_surface": "大事",
+    "expected_reading": "オオゴト",
+    "text": "町ではかなり大事になっていたらしい。",
+    "tokens": [
+      {
+        "surface": "町",
+        "reading": "マチ",
+        "pronunciation": "マチ",
+        "feature": "名詞,一般,*,*,*,*,町,マチ,マチ,1/2,C3"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "かなり",
+        "reading": "カナリ",
+        "pronunciation": "カナリ",
+        "feature": "副詞,助詞類接続,*,*,*,*,かなり,カナリ,カナリ,1/3,*"
+      },
+      {
+        "surface": "大事",
+        "reading": "オオゴト",
+        "pronunciation": "オーゴト",
+        "feature": "名詞,一般,*,*,*,*,大事,オオゴト,オーゴト,0/3,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "なっ",
+        "reading": "ナッ",
+        "pronunciation": "ナッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,なる,ナッ,ナッ,1/2,*"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "い",
+        "reading": "イ",
+        "pronunciation": "イ",
+        "feature": "動詞,非自立,*,*,一段,連用形,いる,イ,イ,0/1,C4"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "らしい",
+        "reading": "ラシイ",
+        "pronunciation": "ラシイ",
+        "feature": "助動詞,*,*,*,形容詞・イ段,基本形,らしい,ラシイ,ラシイ,2/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "important_valuable",
+    "allow_surface": "大事",
+    "expected_reading": "ダイジ",
+    "text": "これはとても大事な資料です。",
+    "tokens": [
+      {
+        "surface": "これ",
+        "reading": "コレ",
+        "pronunciation": "コレ",
+        "feature": "名詞,代名詞,一般,*,*,*,これ,コレ,コレ,1/2,C1"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "とても",
+        "reading": "トテモ",
+        "pronunciation": "トテモ",
+        "feature": "副詞,助詞類接続,*,*,*,*,とても,トテモ,トテモ,0/3,*"
+      },
+      {
+        "surface": "大事",
+        "reading": "ダイジ",
+        "pronunciation": "ダイジ",
+        "feature": "名詞,形容動詞語幹,*,*,*,*,大事,ダイジ,ダイジ,1/3,C1"
+      },
+      {
+        "surface": "な",
+        "reading": "ナ",
+        "pronunciation": "ナ",
+        "feature": "助動詞,*,*,*,特殊・ダ,体言接続,だ,ナ,ナ,1/1,C3"
+      },
+      {
+        "surface": "資料",
+        "reading": "シリョウ",
+        "pronunciation": "シリョー",
+        "feature": "名詞,一般,*,*,*,*,資料,シリョウ,シリョー,1/3,C1"
+      },
+      {
+        "surface": "です",
+        "reading": "デス",
+        "pronunciation": "デス",
+        "feature": "助動詞,*,*,*,特殊・デス,基本形,です,デス,デス,1/2,名詞%F2@1/動詞%F1/形容詞%F2@0"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "incineration",
+    "allow_surface": "焼滅",
+    "expected_reading": "ショウメツ",
+    "text": "焼滅の魔女という異名を持つ。",
+    "tokens": [
+      {
+        "surface": "焼",
+        "reading": "ショウ",
+        "pronunciation": "ショー",
+        "feature": "接頭詞,名詞接続,*,*,*,*,焼,ショウ,ショー,0/2,P1"
+      },
+      {
+        "surface": "滅",
+        "reading": "メツ",
+        "pronunciation": "メツ",
+        "feature": "名詞,一般,*,*,*,*,滅,メツ,メツ,1/2,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "魔女",
+        "reading": "マジョ",
+        "pronunciation": "マジョ",
+        "feature": "名詞,一般,*,*,*,*,魔女,マジョ,マジョ,1/2,C3"
+      },
+      {
+        "surface": "という",
+        "reading": "トイウ",
+        "pronunciation": "トユウ",
+        "feature": "助詞,格助詞,連語,*,*,*,という,トイウ,トユウ,0/3,*"
+      },
+      {
+        "surface": "異名",
+        "reading": "イミョウ",
+        "pronunciation": "イミョー",
+        "feature": "名詞,一般,*,*,*,*,異名,イミョウ,イミョー,0/3,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "持つ",
+        "reading": "モツ",
+        "pronunciation": "モツ",
+        "feature": "動詞,自立,*,*,五段・タ行,基本形,持つ,モツ,モツ,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "repelled",
+    "allow_surface": "弾か",
+    "expected_reading": "ハジカ",
+    "text": "もいるのだぞ、って、弾かれただと！",
+    "tokens": [
+      {
+        "surface": "も",
+        "reading": "モ",
+        "pronunciation": "モ",
+        "feature": "助詞,係助詞,*,*,*,*,も,モ,モ,1/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "いる",
+        "reading": "イル",
+        "pronunciation": "イル",
+        "feature": "動詞,自立,*,*,一段,基本形,いる,イル,イル,0/2,C4"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "名詞,非自立,一般,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "ぞ",
+        "reading": "ゾ",
+        "pronunciation": "ゾ",
+        "feature": "助詞,終助詞,*,*,*,*,ぞ,ゾ,ゾ,0/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "って",
+        "reading": "ッテ",
+        "pronunciation": "ッテ",
+        "feature": "助詞,格助詞,連語,*,*,*,って,ッテ,ッテ,0/2,*"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "弾か",
+        "reading": "ヒカ",
+        "pronunciation": "ヒカ",
+        "feature": "動詞,自立,*,*,五段・カ行イ音便,未然形,弾く,ヒカ,ヒカ,0/2,C2"
+      },
+      {
+        "surface": "れ",
+        "reading": "レ",
+        "pronunciation": "レ",
+        "feature": "動詞,接尾,*,*,一段,連用形,れる,レ,レ,0/1,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "と",
+        "reading": "ト",
+        "pronunciation": "ト",
+        "feature": "助詞,接続助詞,*,*,*,*,と,ト,ト,1/1,形容詞%F1/動詞%F1"
+      },
+      {
+        "surface": "！",
+        "reading": "！",
+        "pronunciation": "！",
+        "feature": "記号,一般,*,*,*,*,！,！,！,*/*,*"
+      }
+    ]
+  },
+  {
+    "id": "played",
+    "allow_surface": "弾か",
+    "expected_reading": "ヒカ",
+    "text": "彼女はピアノを弾かれた。",
+    "tokens": [
+      {
+        "surface": "彼女",
+        "reading": "カノジョ",
+        "pronunciation": "カノジョ",
+        "feature": "名詞,代名詞,一般,*,*,*,彼女,カノジョ,カノジョ,1/3,C1"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "ピアノ",
+        "reading": "ピアノ",
+        "pronunciation": "ピアノ",
+        "feature": "名詞,一般,*,*,*,*,ピアノ,ピアノ,ピアノ,1/3,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "弾か",
+        "reading": "ヒカ",
+        "pronunciation": "ヒカ",
+        "feature": "動詞,自立,*,*,五段・カ行イ音便,未然形,弾く,ヒカ,ヒカ,0/2,C2"
+      },
+      {
+        "surface": "れ",
+        "reading": "レ",
+        "pronunciation": "レ",
+        "feature": "動詞,接尾,*,*,一段,連用形,れる,レ,レ,0/1,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "one_voice",
+    "allow_surface": "一声",
+    "expected_reading": "ヒトコエ",
+    "text": "エルナの一声でざわめきが収まった。",
+    "tokens": [
+      {
+        "surface": "エ",
+        "reading": "エ",
+        "pronunciation": "エ",
+        "feature": "フィラー,*,*,*,*,*,エ,エ,エ,1/1,C3"
+      },
+      {
+        "surface": "ルナ",
+        "reading": "ルナ",
+        "pronunciation": "ルナ",
+        "feature": "名詞,一般,*,*,*,*,ルナ,ルナ,ルナ,1/2,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "声",
+        "reading": "コエ",
+        "pronunciation": "コエ",
+        "feature": "名詞,接尾,一般,*,*,*,声,コエ,コエ,1/2,C3"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "ざわめき",
+        "reading": "ザワメキ",
+        "pronunciation": "ザワメキ",
+        "feature": "名詞,一般,*,*,*,*,ざわめき,ザワメキ,ザワメキ,0/4,C2"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "収まっ",
+        "reading": "オサマッ",
+        "pronunciation": "オサマッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,収まる,オサマッ,オサマッ,3/4,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "one_shout",
+    "allow_surface": "一声",
+    "expected_reading": "イッセイ",
+    "text": "大喝一声、兵士が進み出た。",
+    "tokens": [
+      {
+        "surface": "大喝",
+        "reading": "ダイカツ",
+        "pronunciation": "ダイカツ",
+        "feature": "名詞,サ変接続,*,*,*,*,大喝,ダイカツ,ダイカツ,0/4,C2"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "声",
+        "reading": "コエ",
+        "pronunciation": "コエ",
+        "feature": "名詞,接尾,一般,*,*,*,声,コエ,コエ,1/2,C3"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "兵士",
+        "reading": "ヘイシ",
+        "pronunciation": "ヘイシ",
+        "feature": "名詞,一般,*,*,*,*,兵士,ヘイシ,ヘイシ,1/3,C1"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "進み出",
+        "reading": "ススミデ",
+        "pronunciation": "ススミデ",
+        "feature": "動詞,自立,*,*,一段,連用形,進み出る,ススミデ,ススミデ,4/4,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "self_return",
+    "allow_surface": "我",
+    "expected_reading": "ワレ",
+    "text": "彼女ははっと我に返った。",
+    "tokens": [
+      {
+        "surface": "彼女",
+        "reading": "カノジョ",
+        "pronunciation": "カノジョ",
+        "feature": "名詞,代名詞,一般,*,*,*,彼女,カノジョ,カノジョ,1/3,C1"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "はっと",
+        "reading": "ハット",
+        "pronunciation": "ハット",
+        "feature": "副詞,一般,*,*,*,*,はっと,ハット,ハット,0/3,*"
+      },
+      {
+        "surface": "我",
+        "reading": "ワレ",
+        "pronunciation": "ワレ",
+        "feature": "名詞,一般,*,*,*,*,我,ワレ,ワレ,1/1,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "返っ",
+        "reading": "カエッ",
+        "pronunciation": "カエッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,返る,カエッ,カエッ,1/3,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "self_possessive",
+    "allow_surface": "我",
+    "expected_reading": "ワ",
+    "text": "我が国の未来を考える。",
+    "tokens": [
+      {
+        "surface": "我が国",
+        "reading": "ワガクニ",
+        "pronunciation": "ワガクニ",
+        "feature": "名詞,一般,*,*,*,*,我が国,ワガクニ,ワガクニ,1/4,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "未来",
+        "reading": "ミライ",
+        "pronunciation": "ミライ",
+        "feature": "名詞,一般,*,*,*,*,未来,ミライ,ミライ,1/3,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "考える",
+        "reading": "カンガエル",
+        "pronunciation": "カンガエル",
+        "feature": "動詞,自立,*,*,一段,基本形,考える,カンガエル,カンガエル,3/5,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "number_count",
+    "allow_surface": "数",
+    "expected_reading": "カズ",
+    "text": "エルフは数こそ少ないが長寿だ。",
+    "tokens": [
+      {
+        "surface": "エルフ",
+        "reading": "エルフ",
+        "pronunciation": "エルフ",
+        "feature": "名詞,固有名詞,組織,*,*,*,エルフ,エルフ,エルフ,1/3,C1"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "数",
+        "reading": "スウ",
+        "pronunciation": "スー",
+        "feature": "名詞,数,*,*,*,*,数,スウ,スー,1/2,C3"
+      },
+      {
+        "surface": "こそ",
+        "reading": "コソ",
+        "pronunciation": "コソ",
+        "feature": "助詞,係助詞,*,*,*,*,こそ,コソ,コソ,1/2,C1"
+      },
+      {
+        "surface": "少ない",
+        "reading": "スクナイ",
+        "pronunciation": "スクナイ",
+        "feature": "形容詞,自立,*,*,形容詞・アウオ段,基本形,少ない,スクナイ,スクナイ,3/4,C1"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,接続助詞,*,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "長寿",
+        "reading": "チョウジュ",
+        "pronunciation": "チョージュ",
+        "feature": "名詞,形容動詞語幹,*,*,*,*,長寿,チョウジュ,チョージュ,1/3,C1"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "number_math",
+    "allow_surface": "数",
+    "expected_reading": "カズ",
+    "text": "数を計算する。",
+    "tokens": [
+      {
+        "surface": "数",
+        "reading": "カズ",
+        "pronunciation": "カズ",
+        "feature": "名詞,一般,*,*,*,*,数,カズ,カズ,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "計算",
+        "reading": "ケイサン",
+        "pronunciation": "ケイサン",
+        "feature": "名詞,サ変接続,*,*,*,*,計算,ケイサン,ケイサン,0/4,C2"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "correct_tradition",
+    "allow_surface": "正しき",
+    "expected_reading": "タダシキ",
+    "text": "由緒正しき作法を守る。",
+    "tokens": [
+      {
+        "surface": "由緒",
+        "reading": "ユイショ",
+        "pronunciation": "ユイショ",
+        "feature": "名詞,一般,*,*,*,*,由緒,ユイショ,ユイショ,1/3,C1"
+      },
+      {
+        "surface": "正しき",
+        "reading": "タダシキ",
+        "pronunciation": "タダシキ",
+        "feature": "形容詞,自立,*,*,形容詞・イ段,体言接続,正しい,タダシキ,タダシキ,3/4,*"
+      },
+      {
+        "surface": "作法",
+        "reading": "サホウ",
+        "pronunciation": "サホー",
+        "feature": "名詞,一般,*,*,*,*,作法,サホウ,サホー,1/3,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "守る",
+        "reading": "マモル",
+        "pronunciation": "マモル",
+        "feature": "動詞,自立,*,*,五段・ラ行,基本形,守る,マモル,マモル,2/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "play_time",
+    "allow_surface": "時",
+    "expected_reading": "ジ",
+    "text": "ソロプレイ時に一緒に戦う。",
+    "tokens": [
+      {
+        "surface": "ソロプレイ",
+        "reading": "ソロプレイ",
+        "pronunciation": "ソロプレイ",
+        "feature": "名詞,一般,*,*,*,*,*"
+      },
+      {
+        "surface": "時",
+        "reading": "トキ",
+        "pronunciation": "トキ",
+        "feature": "名詞,非自立,副詞可能,*,*,*,時,トキ,トキ,1/2,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "一緒",
+        "reading": "イッショ",
+        "pronunciation": "イッショ",
+        "feature": "名詞,サ変接続,*,*,*,*,一緒,イッショ,イッショ,0/3,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "戦う",
+        "reading": "タタカウ",
+        "pronunciation": "タタカウ",
+        "feature": "動詞,自立,*,*,五段・ワ行促音便,基本形,戦う,タタカウ,タタカウ,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "that_time",
+    "allow_surface": "時",
+    "expected_reading": "トキ",
+    "text": "その時、扉が開いた。",
+    "tokens": [
+      {
+        "surface": "その",
+        "reading": "ソノ",
+        "pronunciation": "ソノ",
+        "feature": "連体詞,*,*,*,*,*,その,ソノ,ソノ,0/2,*"
+      },
+      {
+        "surface": "時",
+        "reading": "トキ",
+        "pronunciation": "トキ",
+        "feature": "名詞,非自立,副詞可能,*,*,*,時,トキ,トキ,1/2,C3"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "扉",
+        "reading": "トビラ",
+        "pronunciation": "トビラ",
+        "feature": "名詞,一般,*,*,*,*,扉,トビラ,トビラ,0/3,C2"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "開い",
+        "reading": "ヒライ",
+        "pronunciation": "ヒライ",
+        "feature": "動詞,自立,*,*,五段・カ行イ音便,連用タ接続,開く,ヒライ,ヒライ,2/3,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "once_lifetime",
+    "allow_surface": "一期一会",
+    "expected_reading": "イチゴイチエ",
+    "text": "旅先の一期一会も悪くない。",
+    "tokens": [
+      {
+        "surface": "旅先",
+        "reading": "タビサキ",
+        "pronunciation": "タビサキ",
+        "feature": "名詞,一般,*,*,*,*,旅先,タビサキ,タビサキ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "期",
+        "reading": "キ",
+        "pronunciation": "キ",
+        "feature": "名詞,接尾,一般,*,*,*,期,キ,キ,1/1,C3"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "会",
+        "reading": "カイ",
+        "pronunciation": "カイ",
+        "feature": "名詞,接尾,一般,*,*,*,会,カイ,カイ,1/2,C3"
+      },
+      {
+        "surface": "も",
+        "reading": "モ",
+        "pronunciation": "モ",
+        "feature": "助詞,係助詞,*,*,*,*,も,モ,モ,1/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "悪く",
+        "reading": "ワルク",
+        "pronunciation": "ワルク",
+        "feature": "形容詞,自立,*,*,形容詞・アウオ段,連用テ接続,悪い,ワルク,ワルク,2/3,C1"
+      },
+      {
+        "surface": "ない",
+        "reading": "ナイ",
+        "pronunciation": "ナイ",
+        "feature": "助動詞,*,*,*,特殊・ナイ,基本形,ない,ナイ,ナイ,1/2,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "dried_fish",
+    "allow_surface": "干物",
+    "expected_reading": "ヒモノ",
+    "text": "魚の干物や塩漬けを運ぶ。",
+    "tokens": [
+      {
+        "surface": "魚",
+        "reading": "サカナ",
+        "pronunciation": "サカナ",
+        "feature": "名詞,一般,*,*,*,*,魚,サカナ,サカナ,0/3,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "干物",
+        "reading": "ヒモノ",
+        "pronunciation": "ヒモノ",
+        "feature": "名詞,一般,*,*,*,*,干物,ヒモノ,ヒモノ,0/3,C2"
+      },
+      {
+        "surface": "や",
+        "reading": "ヤ",
+        "pronunciation": "ヤ",
+        "feature": "助詞,並立助詞,*,*,*,*,や,ヤ,ヤ,1/1,動詞%F2@0/名詞%F1/形容詞%F1"
+      },
+      {
+        "surface": "塩漬け",
+        "reading": "シオヅケ",
+        "pronunciation": "シオズケ",
+        "feature": "名詞,一般,*,*,*,*,塩漬け,シオヅケ,シオズケ,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "運ぶ",
+        "reading": "ハコブ",
+        "pronunciation": "ハコブ",
+        "feature": "動詞,自立,*,*,五段・バ行,基本形,運ぶ,ハコブ,ハコブ,0/3,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "dried_clothes",
+    "allow_surface": "干物",
+    "expected_reading": "ホシモノ",
+    "text": "軒先の干物を取り込む。",
+    "tokens": [
+      {
+        "surface": "軒先",
+        "reading": "ノキサキ",
+        "pronunciation": "ノキサキ",
+        "feature": "名詞,一般,*,*,*,*,軒先,ノキサキ,ノキサキ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "干物",
+        "reading": "ヒモノ",
+        "pronunciation": "ヒモノ",
+        "feature": "名詞,一般,*,*,*,*,干物,ヒモノ,ヒモノ,0/3,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "取り込む",
+        "reading": "トリコム",
+        "pronunciation": "トリコム",
+        "feature": "動詞,自立,*,*,五段・マ行,基本形,取り込む,トリコム,トリコム,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "port_town",
+    "allow_surface": "港町アクアス",
+    "expected_reading": "ミナトマチアクアス",
+    "text": "港町アクアスから食べ物が届いた。",
+    "tokens": [
+      {
+        "surface": "港町",
+        "reading": "ミナトチョウ",
+        "pronunciation": "ミナトチョー",
+        "feature": "名詞,固有名詞,一般,*,*,*,港町,ミナトチョウ,ミナトチョー,0/5,C2"
+      },
+      {
+        "surface": "アクアス",
+        "reading": "アクアス",
+        "pronunciation": "アクアス",
+        "feature": "名詞,固有名詞,一般,*,*,*,アクアス,アクアス,アクアス,1/4,*"
+      },
+      {
+        "surface": "から",
+        "reading": "カラ",
+        "pronunciation": "カラ",
+        "feature": "助詞,格助詞,一般,*,*,*,から,カラ,カラ,1/2,名詞%F1"
+      },
+      {
+        "surface": "食べ物",
+        "reading": "タベモノ",
+        "pronunciation": "タベモノ",
+        "feature": "名詞,一般,*,*,*,*,食べ物,タベモノ,タベモノ,2/4,C1"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "届い",
+        "reading": "トドイ",
+        "pronunciation": "トドイ",
+        "feature": "動詞,自立,*,*,五段・カ行イ音便,連用タ接続,届く,トドイ,トドイ,2/3,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "port_name",
+    "allow_surface": "港町",
+    "expected_reading": "ミナトチョウ",
+    "text": "港町駅で待ち合わせる。",
+    "tokens": [
+      {
+        "surface": "港町",
+        "reading": "ミナトチョウ",
+        "pronunciation": "ミナトチョー",
+        "feature": "名詞,固有名詞,一般,*,*,*,港町,ミナトチョウ,ミナトチョー,0/5,C2"
+      },
+      {
+        "surface": "駅",
+        "reading": "エキ",
+        "pronunciation": "エキ",
+        "feature": "名詞,接尾,地域,*,*,*,駅,エキ,エキ,1/2,C3"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "待ち合わせる",
+        "reading": "マチアワセル",
+        "pronunciation": "マチアワセル",
+        "feature": "動詞,自立,*,*,一段,基本形,待ち合わせる,マチアワセル,マチアワセル,5/6,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "life_priority",
+    "allow_surface": "命",
+    "expected_reading": "イノチ",
+    "text": "今は命を優先しなさい。",
+    "tokens": [
+      {
+        "surface": "今",
+        "reading": "イマ",
+        "pronunciation": "イマ",
+        "feature": "名詞,副詞可能,*,*,*,*,今,イマ,イマ,0/2,C3"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "命",
+        "reading": "メイ",
+        "pronunciation": "メイ",
+        "feature": "名詞,一般,*,*,*,*,命,メイ,メイ,0/2,*"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "優先",
+        "reading": "ユウセン",
+        "pronunciation": "ユーセン",
+        "feature": "名詞,サ変接続,*,*,*,*,優先,ユウセン,ユーセン,0/4,C2"
+      },
+      {
+        "surface": "し",
+        "reading": "シ",
+        "pronunciation": "シ",
+        "feature": "動詞,自立,*,*,サ変・スル,連用形,する,シ,シ,1/1,C3"
+      },
+      {
+        "surface": "なさい",
+        "reading": "ナサイ",
+        "pronunciation": "ナサイ",
+        "feature": "動詞,非自立,*,*,五段・ラ行特殊,命令ｉ,なさる,ナサイ,ナサイ,2/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "order_command",
+    "allow_surface": "命",
+    "expected_reading": "メイ",
+    "text": "王の命に従う。",
+    "tokens": [
+      {
+        "surface": "王",
+        "reading": "オウ",
+        "pronunciation": "オー",
+        "feature": "名詞,一般,*,*,*,*,王,オウ,オー,1/2,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "命",
+        "reading": "メイ",
+        "pronunciation": "メイ",
+        "feature": "名詞,一般,*,*,*,*,命,メイ,メイ,0/2,*"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "従う",
+        "reading": "シタガウ",
+        "pronunciation": "シタガウ",
+        "feature": "動詞,自立,*,*,五段・ワ行促音便,基本形,従う,シタガウ,シタガウ,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "sword_name",
+    "allow_surface": "斬一文字",
+    "expected_reading": "ザンイチモンジ",
+    "text": "魔剣、斬一文字を手に入れた。",
+    "tokens": [
+      {
+        "surface": "魔剣",
+        "reading": "マケン",
+        "pronunciation": "マケン",
+        "feature": "名詞,一般,*,*,*,*,魔剣,マケン,マケン,0/3,C2"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "斬",
+        "reading": "ザン",
+        "pronunciation": "ザン",
+        "feature": "名詞,一般,*,*,*,*,斬,ザン,ザン,0/2,*"
+      },
+      {
+        "surface": "一文字",
+        "reading": "ヒトモジ",
+        "pronunciation": "ヒトモジ",
+        "feature": "名詞,一般,*,*,*,*,一文字,ヒトモジ,ヒトモジ,2/4,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "手に入れ",
+        "reading": "テニイレ",
+        "pronunciation": "テニイレ",
+        "feature": "動詞,自立,*,*,一段,連用形,手に入れる,テニイレ,テニイレ,1/4,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "killing_sword",
+    "allow_surface": "殺刀",
+    "expected_reading": "サツトウ",
+    "text": "魔剣、殺刀を手に入れた。",
+    "tokens": [
+      {
+        "surface": "魔剣",
+        "reading": "マケン",
+        "pronunciation": "マケン",
+        "feature": "名詞,一般,*,*,*,*,魔剣,マケン,マケン,0/3,C2"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "殺",
+        "reading": "サツ",
+        "pronunciation": "サツ",
+        "feature": "名詞,一般,*,*,*,*,殺,サツ,サツ,0/2,*"
+      },
+      {
+        "surface": "刀",
+        "reading": "ガタナ",
+        "pronunciation": "ガタナ",
+        "feature": "名詞,接尾,一般,*,*,*,刀,ガタナ,ガタナ,2/3,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "手に入れ",
+        "reading": "テニイレ",
+        "pronunciation": "テニイレ",
+        "feature": "動詞,自立,*,*,一段,連用形,手に入れる,テニイレ,テニイレ,1/4,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "water_dragon",
+    "allow_surface": "水竜",
+    "expected_reading": "スイリュウ",
+    "text": "国中の水竜族たちがやって来た。",
+    "tokens": [
+      {
+        "surface": "国中",
+        "reading": "クニジュウ",
+        "pronunciation": "クニジュー",
+        "feature": "名詞,一般,*,*,*,*,国中,クニジュウ,クニジュー,0/6,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "水",
+        "reading": "ミズ",
+        "pronunciation": "ミズ",
+        "feature": "名詞,一般,*,*,*,*,水,ミズ,ミズ,0/2,C3"
+      },
+      {
+        "surface": "竜",
+        "reading": "リュウ",
+        "pronunciation": "リュー",
+        "feature": "名詞,一般,*,*,*,*,竜,リュウ,リュー,1/2,C3"
+      },
+      {
+        "surface": "族",
+        "reading": "ゾク",
+        "pronunciation": "ゾク",
+        "feature": "名詞,接尾,一般,*,*,*,族,ゾク,ゾク,1/2,C3"
+      },
+      {
+        "surface": "たち",
+        "reading": "タチ",
+        "pronunciation": "タチ",
+        "feature": "名詞,接尾,一般,*,*,*,たち,タチ,タチ,1/2,C3"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "やって来",
+        "reading": "ヤッテキ",
+        "pronunciation": "ヤッテキ",
+        "feature": "動詞,自立,*,*,カ変・来ル,連用形,やって来る,ヤッテキ,ヤッテキ,4/4,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "raw_food",
+    "allow_surface": "生",
+    "expected_reading": "ナマ",
+    "text": "生の食材を調理する。",
+    "tokens": [
+      {
+        "surface": "生",
+        "reading": "セイ",
+        "pronunciation": "セイ",
+        "feature": "名詞,一般,*,*,*,*,生,セイ,セイ,1/2,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "食材",
+        "reading": "ショクザイ",
+        "pronunciation": "ショクザイ",
+        "feature": "名詞,一般,*,*,*,*,食材,ショクザイ,ショクザイ,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "調理",
+        "reading": "チョウリ",
+        "pronunciation": "チョーリ",
+        "feature": "名詞,サ変接続,*,*,*,*,調理,チョウリ,チョーリ,1/3,C1"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "student_life",
+    "allow_surface": "学生",
+    "expected_reading": "ガクセイ",
+    "text": "学生の生活を支える。",
+    "tokens": [
+      {
+        "surface": "学生",
+        "reading": "ガクセイ",
+        "pronunciation": "ガクセイ",
+        "feature": "名詞,一般,*,*,*,*,学生,ガクセイ,ガクセイ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "生活",
+        "reading": "セイカツ",
+        "pronunciation": "セイカツ",
+        "feature": "名詞,サ変接続,*,*,*,*,生活,セイカツ,セイカツ,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "支える",
+        "reading": "ササエル",
+        "pronunciation": "ササエル",
+        "feature": "動詞,自立,*,*,一段,基本形,支える,ササエル,ササエル,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "sake_drink",
+    "allow_surface": "酒",
+    "expected_reading": "サケ",
+    "text": "二人で酒をくみかわした。",
+    "tokens": [
+      {
+        "surface": "二",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "名詞,数,*,*,*,*,二,ニ,ニ,1/1,C3"
+      },
+      {
+        "surface": "人",
+        "reading": "ニン",
+        "pronunciation": "ニン",
+        "feature": "名詞,接尾,一般,*,*,*,人,ニン,ニン,1/2,C3"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "酒",
+        "reading": "サケ",
+        "pronunciation": "サケ",
+        "feature": "名詞,一般,*,*,*,*,酒,サケ,サケ,0/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "くみかわし",
+        "reading": "クミカワシ",
+        "pronunciation": "クミカワシ",
+        "feature": "動詞,自立,*,*,五段・サ行,連用形,くみかわす,クミカワシ,クミカワシ,4/5,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "liquor_store",
+    "allow_surface": "飲酒",
+    "expected_reading": "インシュ",
+    "text": "飲酒運転を禁止する。",
+    "tokens": [
+      {
+        "surface": "飲酒",
+        "reading": "インシュ",
+        "pronunciation": "インシュ",
+        "feature": "名詞,サ変接続,*,*,*,*,飲酒,インシュ,インシュ,0/3,C2"
+      },
+      {
+        "surface": "運転",
+        "reading": "ウンテン",
+        "pronunciation": "ウンテン",
+        "feature": "名詞,サ変接続,*,*,*,*,運転,ウンテン,ウンテン,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "禁止",
+        "reading": "キンシ",
+        "pronunciation": "キンシ",
+        "feature": "名詞,サ変接続,*,*,*,*,禁止,キンシ,キンシ,0/3,C2"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "person_mono",
+    "allow_surface": "者",
+    "expected_reading": "モノ",
+    "text": "女王薔薇を討滅せし者を称える。",
+    "tokens": [
+      {
+        "surface": "女王",
+        "reading": "ジョオウ",
+        "pronunciation": "ジョオー",
+        "feature": "名詞,一般,*,*,*,*,女王,ジョオウ,ジョオー,2/3,C2"
+      },
+      {
+        "surface": "薔薇",
+        "reading": "バラ",
+        "pronunciation": "バラ",
+        "feature": "名詞,一般,*,*,*,*,薔薇,バラ,バラ,0/2,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "討滅",
+        "reading": "トウメツ",
+        "pronunciation": "トーメツ",
+        "feature": "名詞,一般,*,*,*,*,討滅,トウメツ,トーメツ,0/4,C2"
+      },
+      {
+        "surface": "せし",
+        "reading": "セシ",
+        "pronunciation": "セシ",
+        "feature": "名詞,一般,*,*,*,*,セ氏,セシ,セシ,0/2,C2"
+      },
+      {
+        "surface": "者",
+        "reading": "シャ",
+        "pronunciation": "シャ",
+        "feature": "名詞,接尾,一般,*,*,*,者,シャ,シャ,2/2,C4"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "称える",
+        "reading": "タタエル",
+        "pronunciation": "タタエル",
+        "feature": "動詞,自立,*,*,一段,基本形,称える,タタエル,タタエル,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "person_sha",
+    "allow_surface": "者",
+    "expected_reading": "シャ",
+    "text": "大会の優勝者を称える。",
+    "tokens": [
+      {
+        "surface": "大会",
+        "reading": "タイカイ",
+        "pronunciation": "タイカイ",
+        "feature": "名詞,一般,*,*,*,*,大会,タイカイ,タイカイ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "優勝",
+        "reading": "ユウショウ",
+        "pronunciation": "ユーショー",
+        "feature": "名詞,サ変接続,*,*,*,*,優勝,ユウショウ,ユーショー,0/4,C2"
+      },
+      {
+        "surface": "者",
+        "reading": "シャ",
+        "pronunciation": "シャ",
+        "feature": "名詞,接尾,一般,*,*,*,者,シャ,シャ,2/2,C4"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "称える",
+        "reading": "タタエル",
+        "pronunciation": "タタエル",
+        "feature": "動詞,自立,*,*,一段,基本形,称える,タタエル,タタエル,0/4,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "side_near",
+    "allow_surface": "側",
+    "expected_reading": "ソバ",
+    "text": "もう私が側にいられないとしても。",
+    "tokens": [
+      {
+        "surface": "もう",
+        "reading": "モウ",
+        "pronunciation": "モー",
+        "feature": "副詞,一般,*,*,*,*,もう,モウ,モー,0/2,C4"
+      },
+      {
+        "surface": "私",
+        "reading": "ワタシ",
+        "pronunciation": "ワタシ",
+        "feature": "名詞,代名詞,一般,*,*,*,私,ワタシ,ワタシ,0/3,C3"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "側",
+        "reading": "ハタ",
+        "pronunciation": "ハタ",
+        "feature": "名詞,一般,*,*,*,*,側に,ハタ,ハタ,0/2,C4"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "い",
+        "reading": "イ",
+        "pronunciation": "イ",
+        "feature": "動詞,自立,*,*,一段,未然形,いる,イ,イ,0/1,C4"
+      },
+      {
+        "surface": "られ",
+        "reading": "ラレ",
+        "pronunciation": "ラレ",
+        "feature": "動詞,接尾,*,*,一段,未然形,られる,ラレ,ラレ,2/2,*"
+      },
+      {
+        "surface": "ない",
+        "reading": "ナイ",
+        "pronunciation": "ナイ",
+        "feature": "助動詞,*,*,*,特殊・ナイ,基本形,ない,ナイ,ナイ,1/2,C3"
+      },
+      {
+        "surface": "として",
+        "reading": "トシテ",
+        "pronunciation": "トシテ",
+        "feature": "助詞,格助詞,連語,*,*,*,として,トシテ,トシテ,0/3,*"
+      },
+      {
+        "surface": "も",
+        "reading": "モ",
+        "pronunciation": "モ",
+        "feature": "助詞,係助詞,*,*,*,*,も,モ,モ,1/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "side_direction",
+    "allow_surface": "側",
+    "expected_reading": "ガワ",
+    "text": "道路の右側に立つ。",
+    "tokens": [
+      {
+        "surface": "道路",
+        "reading": "ドウロ",
+        "pronunciation": "ドーロ",
+        "feature": "名詞,一般,*,*,*,*,道路,ドウロ,ドーロ,1/3,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "右側",
+        "reading": "ミギガワ",
+        "pronunciation": "ミギガワ",
+        "feature": "名詞,一般,*,*,*,*,右側,ミギガワ,ミギガワ,0/4,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "立つ",
+        "reading": "タツ",
+        "pronunciation": "タツ",
+        "feature": "動詞,自立,*,*,五段・タ行,基本形,立つ,タツ,タツ,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "soil",
+    "allow_surface": "土",
+    "expected_reading": "ツチ",
+    "text": "多種多様な土を運ばせた。",
+    "tokens": [
+      {
+        "surface": "多種",
+        "reading": "タシュ",
+        "pronunciation": "タシュ",
+        "feature": "名詞,一般,*,*,*,*,多種,タシュ,タシュ,1/3,C3"
+      },
+      {
+        "surface": "多様",
+        "reading": "タヨウ",
+        "pronunciation": "タヨー",
+        "feature": "名詞,形容動詞語幹,*,*,*,*,多様,タヨウ,タヨー,0/3,C2"
+      },
+      {
+        "surface": "な",
+        "reading": "ナ",
+        "pronunciation": "ナ",
+        "feature": "助動詞,*,*,*,特殊・ダ,体言接続,だ,ナ,ナ,1/1,C3"
+      },
+      {
+        "surface": "土",
+        "reading": "ド",
+        "pronunciation": "ド",
+        "feature": "名詞,一般,*,*,*,*,土,ド,ド,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "運ば",
+        "reading": "ハコバ",
+        "pronunciation": "ハコバ",
+        "feature": "動詞,自立,*,*,五段・バ行,未然形,運ぶ,ハコバ,ハコバ,0/3,C2"
+      },
+      {
+        "surface": "せ",
+        "reading": "セ",
+        "pronunciation": "セ",
+        "feature": "動詞,接尾,*,*,一段,連用形,せる,セ,セ,0/1,C5"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "water_clone",
+    "allow_surface": "水分身",
+    "expected_reading": "ミズブンシン",
+    "text": "水分身の舞いを使う。",
+    "tokens": [
+      {
+        "surface": "水分",
+        "reading": "スイブン",
+        "pronunciation": "スイブン",
+        "feature": "名詞,一般,*,*,*,*,水分,スイブン,スイブン,1/4,C1"
+      },
+      {
+        "surface": "身",
+        "reading": "ミ",
+        "pronunciation": "ミ",
+        "feature": "名詞,一般,*,*,*,*,身,ミ,ミ,0/1,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "舞い",
+        "reading": "マイ",
+        "pronunciation": "マイ",
+        "feature": "名詞,一般,*,*,*,*,舞い,マイ,マイ,0/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "使う",
+        "reading": "ツカウ",
+        "pronunciation": "ツカウ",
+        "feature": "動詞,自立,*,*,五段・ワ行促音便,基本形,使う,ツカウ,ツカウ,0/3,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "sea_master",
+    "allow_surface": "主",
+    "expected_reading": "ヌシ",
+    "text": "近海の主を討滅した。",
+    "tokens": [
+      {
+        "surface": "近海",
+        "reading": "キンカイ",
+        "pronunciation": "キンカイ",
+        "feature": "名詞,一般,*,*,*,*,近海,キンカイ,キンカイ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "主",
+        "reading": "アルジ",
+        "pronunciation": "アルジ",
+        "feature": "名詞,一般,*,*,*,*,主,アルジ,アルジ,1/3,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "討滅",
+        "reading": "トウメツ",
+        "pronunciation": "トーメツ",
+        "feature": "名詞,一般,*,*,*,*,討滅,トウメツ,トーメツ,0/4,C2"
+      },
+      {
+        "surface": "し",
+        "reading": "シ",
+        "pronunciation": "シ",
+        "feature": "動詞,自立,*,*,サ変・スル,連用形,する,シ,シ,1/1,C3"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "owner_master",
+    "allow_surface": "主",
+    "expected_reading": "アルジ",
+    "text": "館の主に挨拶する。",
+    "tokens": [
+      {
+        "surface": "館",
+        "reading": "カン",
+        "pronunciation": "カン",
+        "feature": "名詞,一般,*,*,*,*,館,カン,カン,1/2,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "主",
+        "reading": "ヌシ",
+        "pronunciation": "ヌシ",
+        "feature": "名詞,一般,*,*,*,*,主,ヌシ,ヌシ,1/3,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "挨拶",
+        "reading": "アイサツ",
+        "pronunciation": "アイサツ",
+        "feature": "名詞,サ変接続,*,*,*,*,挨拶,アイサツ,アイサツ,1/4,C1"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "great_sea_snake",
+    "allow_surface": "大海",
+    "expected_reading": "オオウミ",
+    "text": "大海蛇を討滅した。",
+    "tokens": [
+      {
+        "surface": "大海",
+        "reading": "タイカイ",
+        "pronunciation": "タイカイ",
+        "feature": "名詞,一般,*,*,*,*,大海,タイカイ,タイカイ,0/4,C2"
+      },
+      {
+        "surface": "蛇",
+        "reading": "ヘビ",
+        "pronunciation": "ヘビ",
+        "feature": "名詞,一般,*,*,*,*,蛇,ヘビ,ヘビ,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "討滅",
+        "reading": "トウメツ",
+        "pronunciation": "トーメツ",
+        "feature": "名詞,一般,*,*,*,*,討滅,トウメツ,トーメツ,0/4,C2"
+      },
+      {
+        "surface": "し",
+        "reading": "シ",
+        "pronunciation": "シ",
+        "feature": "動詞,自立,*,*,サ変・スル,連用形,する,シ,シ,1/1,C3"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "at_glance",
+    "allow_surface": "一目",
+    "expected_reading": "ヒトメ",
+    "text": "一目でわかる服だ。",
+    "tokens": [
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "目",
+        "reading": "メ",
+        "pronunciation": "メ",
+        "feature": "名詞,接尾,一般,*,*,*,目,メ,メ,1/1,C3"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "わかる",
+        "reading": "ワカル",
+        "pronunciation": "ワカル",
+        "feature": "動詞,自立,*,*,五段・ラ行,基本形,わかる,ワカル,ワカル,2/3,C1"
+      },
+      {
+        "surface": "服",
+        "reading": "フク",
+        "pronunciation": "フク",
+        "feature": "名詞,一般,*,*,*,*,服,フク,フク,2/2,C3"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "one_month_kana",
+    "allow_surface": "イチか月",
+    "expected_reading": "イッカゲツ",
+    "text": "イチか月ほど前の話だ。",
+    "tokens": [
+      {
+        "surface": "イチ",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,一般,*,*,*,*,イチ,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "か",
+        "reading": "カ",
+        "pronunciation": "カ",
+        "feature": "助詞,副助詞／並立助詞／終助詞,*,*,*,*,か,カ,カ,1/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "月",
+        "reading": "ツキ",
+        "pronunciation": "ツキ",
+        "feature": "名詞,一般,*,*,*,*,月,ツキ,ツキ,2/2,C3"
+      },
+      {
+        "surface": "ほど",
+        "reading": "ホド",
+        "pronunciation": "ホド",
+        "feature": "助詞,副助詞,*,*,*,*,ほど,ホド,ホド,0/2,C3"
+      },
+      {
+        "surface": "前",
+        "reading": "マエ",
+        "pronunciation": "マエ",
+        "feature": "名詞,副詞可能,*,*,*,*,前,マエ,マエ,1/2,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "話",
+        "reading": "ハナシ",
+        "pronunciation": "ハナシ",
+        "feature": "名詞,サ変接続,*,*,*,*,話,ハナシ,ハナシ,3/3,C2"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "whole_life",
+    "allow_surface": "一生",
+    "expected_reading": "イッショウ",
+    "text": "できることなら一生過ごしたい。",
+    "tokens": [
+      {
+        "surface": "できる",
+        "reading": "デキル",
+        "pronunciation": "デキル",
+        "feature": "動詞,自立,*,*,一段,基本形,できる,デキル,デキル,2/3,C1"
+      },
+      {
+        "surface": "こと",
+        "reading": "コト",
+        "pronunciation": "コト",
+        "feature": "名詞,非自立,一般,*,*,*,こと,コト,コト,1/2,C3"
+      },
+      {
+        "surface": "なら",
+        "reading": "ナラ",
+        "pronunciation": "ナラ",
+        "feature": "助動詞,*,*,*,特殊・ダ,仮定形,だ,ナラ,ナラ,1/2,名詞%F1"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "生",
+        "reading": "セイ",
+        "pronunciation": "セイ",
+        "feature": "名詞,接尾,一般,*,*,*,生,セイ,セイ,1/3,C3"
+      },
+      {
+        "surface": "過ごし",
+        "reading": "スゴシ",
+        "pronunciation": "スゴシ",
+        "feature": "動詞,自立,*,*,五段・サ行,連用形,過ごす,スゴシ,スゴシ,2/3,C1"
+      },
+      {
+        "surface": "たい",
+        "reading": "タイ",
+        "pronunciation": "タイ",
+        "feature": "助動詞,*,*,*,特殊・タイ,基本形,たい,タイ,タイ,1/2,動詞%F4@1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "tilt_head",
+    "allow_surface": "傾げ",
+    "expected_reading": "カシゲ",
+    "text": "首を傾げた。",
+    "tokens": [
+      {
+        "surface": "首",
+        "reading": "クビ",
+        "pronunciation": "クビ",
+        "feature": "名詞,一般,*,*,*,*,首,クビ,クビ,0/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "傾げ",
+        "reading": "カタゲ",
+        "pronunciation": "カタゲ",
+        "feature": "動詞,自立,*,*,一段,連用形,傾げる,カタゲ,カタゲ,3/3,C2"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "checkpoint",
+    "allow_surface": "関門",
+    "expected_reading": "カンモン",
+    "text": "第一関門は寝室のドアだ。",
+    "tokens": [
+      {
+        "surface": "第",
+        "reading": "ダイ",
+        "pronunciation": "ダイ",
+        "feature": "接頭詞,数接続,*,*,*,*,第,ダイ,ダイ,1/2,C3"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "関",
+        "reading": "セキ",
+        "pronunciation": "セキ",
+        "feature": "名詞,接尾,一般,*,*,*,関,セキ,セキ,1/2,C3"
+      },
+      {
+        "surface": "門",
+        "reading": "モン",
+        "pronunciation": "モン",
+        "feature": "名詞,接尾,一般,*,*,*,門,モン,モン,1/2,C3"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "寝室",
+        "reading": "シンシツ",
+        "pronunciation": "シンシツ",
+        "feature": "名詞,一般,*,*,*,*,寝室,シンシツ,シンシツ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "ドア",
+        "reading": "ドア",
+        "pronunciation": "ドア",
+        "feature": "名詞,一般,*,*,*,*,ドア,ドア,ドア,1/2,C1"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "healthy",
+    "allow_surface": "元気",
+    "expected_reading": "ゲンキ",
+    "text": "急に元気になった。",
+    "tokens": [
+      {
+        "surface": "急",
+        "reading": "キュウ",
+        "pronunciation": "キュー",
+        "feature": "名詞,形容動詞語幹,*,*,*,*,急,キュウ,キュー,0/2,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,副詞化,*,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "元",
+        "reading": "モト",
+        "pronunciation": "モト",
+        "feature": "接頭詞,名詞接続,*,*,*,*,元,モト,モト,1/2,P2"
+      },
+      {
+        "surface": "気",
+        "reading": "キ",
+        "pronunciation": "キ",
+        "feature": "名詞,非自立,一般,*,*,*,気,キ,キ,0/1,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "なっ",
+        "reading": "ナッ",
+        "pronunciation": "ナッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,なる,ナッ,ナッ,1/2,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "market_place",
+    "allow_surface": "市場",
+    "expected_reading": "イチバ",
+    "text": "市場に行きましょう。",
+    "tokens": [
+      {
+        "surface": "市場",
+        "reading": "シジョウ",
+        "pronunciation": "シジョー",
+        "feature": "名詞,一般,*,*,*,*,市場,シジョウ,シジョー,0/3,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "行き",
+        "reading": "イキ",
+        "pronunciation": "イキ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用形,行く,イキ,イキ,0/2,C4"
+      },
+      {
+        "surface": "ましょ",
+        "reading": "マショ",
+        "pronunciation": "マショ",
+        "feature": "助動詞,*,*,*,特殊・マス,未然ウ接続,ます,マショ,マショ,2/2,動詞%F4@2/助詞%F2@2"
+      },
+      {
+        "surface": "う",
+        "reading": "ウ",
+        "pronunciation": "ウ",
+        "feature": "助動詞,*,*,*,不変化型,基本形,う,ウ,ウ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "market_economy",
+    "allow_surface": "市場",
+    "expected_reading": "シジョウ",
+    "text": "市場経済を分析する。",
+    "tokens": [
+      {
+        "surface": "市場",
+        "reading": "シジョウ",
+        "pronunciation": "シジョー",
+        "feature": "名詞,一般,*,*,*,*,市場,シジョウ,シジョー,0/3,C2"
+      },
+      {
+        "surface": "経済",
+        "reading": "ケイザイ",
+        "pronunciation": "ケイザイ",
+        "feature": "名詞,一般,*,*,*,*,経済,ケイザイ,ケイザイ,1/4,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "分析",
+        "reading": "ブンセキ",
+        "pronunciation": "ブンセキ",
+        "feature": "名詞,サ変接続,*,*,*,*,分析,ブンセキ,ブンセキ,0/4,C2"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "return_kindness",
+    "allow_surface": "仇",
+    "expected_reading": "アダ",
+    "text": "恩を仇で返す。",
+    "tokens": [
+      {
+        "surface": "恩",
+        "reading": "オン",
+        "pronunciation": "オン",
+        "feature": "名詞,一般,*,*,*,*,恩,オン,オン,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "仇",
+        "reading": "カタキ",
+        "pronunciation": "カタキ",
+        "feature": "名詞,一般,*,*,*,*,仇,カタキ,カタキ,3/2,C2"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "返す",
+        "reading": "カエス",
+        "pronunciation": "カエス",
+        "feature": "動詞,自立,*,*,五段・サ行,基本形,返す,カエス,カエス,1/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "enemy",
+    "allow_surface": "仇",
+    "expected_reading": "カタキ",
+    "text": "親の仇を討つ。",
+    "tokens": [
+      {
+        "surface": "親",
+        "reading": "オヤ",
+        "pronunciation": "オヤ",
+        "feature": "名詞,一般,*,*,*,*,親,オヤ,オヤ,2/2,C4"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "仇",
+        "reading": "キュウ",
+        "pronunciation": "キュー",
+        "feature": "名詞,サ変接続,*,*,*,*,仇,キュウ,キュー,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "討つ",
+        "reading": "ウツ",
+        "pronunciation": "ウツ",
+        "feature": "動詞,自立,*,*,五段・タ行,基本形,討つ,ウツ,ウツ,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "treasure_personal",
+    "allow_surface": "宝物",
+    "expected_reading": "タカラモノ",
+    "text": "わたしの宝物を持ってきた。",
+    "tokens": [
+      {
+        "surface": "わたし",
+        "reading": "ワタシ",
+        "pronunciation": "ワタシ",
+        "feature": "名詞,代名詞,一般,*,*,*,わたし,ワタシ,ワタシ,0/3,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "宝物",
+        "reading": "ホウモツ",
+        "pronunciation": "ホーモツ",
+        "feature": "名詞,一般,*,*,*,*,宝物,ホウモツ,ホーモツ,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "持っ",
+        "reading": "モッ",
+        "pronunciation": "モッ",
+        "feature": "動詞,自立,*,*,五段・タ行,連用タ接続,持つ,モッ,モッ,1/2,C1"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "き",
+        "reading": "キ",
+        "pronunciation": "キ",
+        "feature": "動詞,非自立,*,*,カ変・クル,連用形,くる,キ,キ,1/1,*"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "treasure_temple",
+    "allow_surface": "宝物",
+    "expected_reading": "ホウモツ",
+    "text": "寺院の宝物殿を調べる。",
+    "tokens": [
+      {
+        "surface": "寺院",
+        "reading": "ジイン",
+        "pronunciation": "ジイン",
+        "feature": "名詞,一般,*,*,*,*,寺院,ジイン,ジイン,1/3,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "宝物殿",
+        "reading": "ホウモツデン",
+        "pronunciation": "ホーモツデン",
+        "feature": "名詞,一般,*,*,*,*,宝物殿,ホウモツデン,ホーモツデン,4/6,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "調べる",
+        "reading": "シラベル",
+        "pronunciation": "シラベル",
+        "feature": "動詞,自立,*,*,一段,基本形,調べる,シラベル,シラベル,3/4,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "tatami_counter",
+    "allow_surface": "畳",
+    "expected_reading": "ジョウ",
+    "text": "六畳くらいの部屋だ。",
+    "tokens": [
+      {
+        "surface": "六",
+        "reading": "ロク",
+        "pronunciation": "ロク",
+        "feature": "名詞,数,*,*,*,*,六,ロク,ロク,1/2,C3"
+      },
+      {
+        "surface": "畳",
+        "reading": "タタミ",
+        "pronunciation": "タタミ",
+        "feature": "名詞,一般,*,*,*,*,畳,タタミ,タタミ,0/3,C2"
+      },
+      {
+        "surface": "くらい",
+        "reading": "クライ",
+        "pronunciation": "クライ",
+        "feature": "助詞,副助詞,*,*,*,*,くらい,クライ,クライ,0/3,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "部屋",
+        "reading": "ヘヤ",
+        "pronunciation": "ヘヤ",
+        "feature": "名詞,一般,*,*,*,*,部屋,ヘヤ,ヘヤ,2/2,C3"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "endure",
+    "allow_surface": "堪え",
+    "expected_reading": "コラエ",
+    "text": "堪え切れないように笑った。",
+    "tokens": [
+      {
+        "surface": "堪え",
+        "reading": "コタエ",
+        "pronunciation": "コタエ",
+        "feature": "動詞,自立,*,*,一段,連用形,堪える,コタエ,コタエ,3/3,C1"
+      },
+      {
+        "surface": "切れ",
+        "reading": "キレ",
+        "pronunciation": "キレ",
+        "feature": "動詞,非自立,*,*,一段,未然形,切れる,キレ,キレ,2/2,C1"
+      },
+      {
+        "surface": "ない",
+        "reading": "ナイ",
+        "pronunciation": "ナイ",
+        "feature": "助動詞,*,*,*,特殊・ナイ,基本形,ない,ナイ,ナイ,1/2,C3"
+      },
+      {
+        "surface": "よう",
+        "reading": "ヨウ",
+        "pronunciation": "ヨー",
+        "feature": "名詞,非自立,助動詞語幹,*,*,*,よう,ヨウ,ヨー,1/2,C3"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,副詞化,*,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "笑っ",
+        "reading": "ワラッ",
+        "pronunciation": "ワラッ",
+        "feature": "動詞,自立,*,*,五段・ワ行促音便,連用タ接続,笑う,ワラッ,ワラッ,0/3,C2"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "month_salary",
+    "allow_surface": "一月",
+    "expected_reading": "ヒトツキ",
+    "text": "父親の一月の給料が飛ぶ。",
+    "tokens": [
+      {
+        "surface": "父親",
+        "reading": "チチオヤ",
+        "pronunciation": "チチオヤ",
+        "feature": "名詞,一般,*,*,*,*,父親,チチオヤ,チチオヤ,0/4,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "一",
+        "reading": "イチ",
+        "pronunciation": "イチ",
+        "feature": "名詞,数,*,*,*,*,一,イチ,イチ,1/2,C3"
+      },
+      {
+        "surface": "月",
+        "reading": "ガツ",
+        "pronunciation": "ガツ",
+        "feature": "名詞,接尾,一般,*,*,*,月,ガツ,ガツ,1/2,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "給料",
+        "reading": "キュウリョウ",
+        "pronunciation": "キューリョー",
+        "feature": "名詞,一般,*,*,*,*,給料,キュウリョウ,キューリョー,1/4,C1"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "飛ぶ",
+        "reading": "トブ",
+        "pronunciation": "トブ",
+        "feature": "動詞,自立,*,*,五段・バ行,基本形,飛ぶ,トブ,トブ,0/2,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "january",
+    "allow_surface": "一月",
+    "expected_reading": "イチガツ",
+    "text": "一月の予定を確認する。",
+    "tokens": [
+      {
+        "surface": "一月",
+        "reading": "ヒトツキ",
+        "pronunciation": "ヒトツキ",
+        "feature": "名詞,副詞可能,*,*,*,*,一月,ヒトツキ,ヒトツキ,0/4,*"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "予定",
+        "reading": "ヨテイ",
+        "pronunciation": "ヨテイ",
+        "feature": "名詞,サ変接続,*,*,*,*,予定,ヨテイ,ヨテイ,0/3,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "確認",
+        "reading": "カクニン",
+        "pronunciation": "カクニン",
+        "feature": "名詞,サ変接続,*,*,*,*,確認,カクニン,カクニン,0/4,C2"
+      },
+      {
+        "surface": "する",
+        "reading": "スル",
+        "pronunciation": "スル",
+        "feature": "動詞,自立,*,*,サ変・スル,基本形,する,スル,スル,1/2,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "salt_water",
+    "allow_surface": "塩水",
+    "expected_reading": "シオミズ",
+    "text": "塩水を入れて煮込む。",
+    "tokens": [
+      {
+        "surface": "塩水",
+        "reading": "エンスイ",
+        "pronunciation": "エンスイ",
+        "feature": "名詞,一般,*,*,*,*,塩水,エンスイ,エンスイ,0/4,C2"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "入れ",
+        "reading": "イレ",
+        "pronunciation": "イレ",
+        "feature": "動詞,自立,*,*,一段,連用形,入れる,イレ,イレ,0/2,C4"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "煮込む",
+        "reading": "ニコム",
+        "pronunciation": "ニコム",
+        "feature": "動詞,自立,*,*,五段・マ行,基本形,煮込む,ニコム,ニコム,2/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "winter_throughout",
+    "allow_surface": "中",
+    "expected_reading": "チュウ",
+    "text": "冬中、雪が降っていた。",
+    "tokens": [
+      {
+        "surface": "冬",
+        "reading": "フユ",
+        "pronunciation": "フユ",
+        "feature": "名詞,一般,*,*,*,*,冬,フユ,フユ,1/2,C3"
+      },
+      {
+        "surface": "中",
+        "reading": "チュウ",
+        "pronunciation": "チュー",
+        "feature": "名詞,接尾,副詞可能,*,*,*,中,チュウ,チュー,1/2,C3"
+      },
+      {
+        "surface": "、",
+        "reading": "、",
+        "pronunciation": "、",
+        "feature": "記号,読点,*,*,*,*,、,、,、,1/1,*"
+      },
+      {
+        "surface": "雪",
+        "reading": "ユキ",
+        "pronunciation": "ユキ",
+        "feature": "名詞,一般,*,*,*,*,雪,ユキ,ユキ,1/2,C3"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "降っ",
+        "reading": "フッ",
+        "pronunciation": "フッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,降る,フッ,フッ,1/2,C1"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "い",
+        "reading": "イ",
+        "pronunciation": "イ",
+        "feature": "動詞,非自立,*,*,一段,連用形,いる,イ,イ,0/1,C4"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "inside_house",
+    "allow_surface": "中",
+    "expected_reading": "ナカ",
+    "text": "家の中が臭い。",
+    "tokens": [
+      {
+        "surface": "家",
+        "reading": "イエ",
+        "pronunciation": "イエ",
+        "feature": "名詞,一般,*,*,*,*,家,イエ,イエ,2/1,C3"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "中",
+        "reading": "ナカ",
+        "pronunciation": "ナカ",
+        "feature": "名詞,非自立,副詞可能,*,*,*,中,ナカ,ナカ,1/2,C4"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "臭い",
+        "reading": "クサイ",
+        "pronunciation": "クサイ",
+        "feature": "形容詞,自立,*,*,形容詞・アウオ段,基本形,臭い,クサイ,クサイ,2/3,C1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "portion",
+    "allow_surface": "分",
+    "expected_reading": "ブン",
+    "text": "ここの分だけだから。",
+    "tokens": [
+      {
+        "surface": "ここ",
+        "reading": "ココ",
+        "pronunciation": "ココ",
+        "feature": "名詞,代名詞,一般,*,*,*,ここ,ココ,ココ,1/2,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "分",
+        "reading": "フン",
+        "pronunciation": "フン",
+        "feature": "名詞,一般,*,*,*,*,分,フン,フン,1/2,C3"
+      },
+      {
+        "surface": "だけ",
+        "reading": "ダケ",
+        "pronunciation": "ダケ",
+        "feature": "助詞,副助詞,*,*,*,*,だけ,ダケ,ダケ,2/2,C3"
+      },
+      {
+        "surface": "だ",
+        "reading": "ダ",
+        "pronunciation": "ダ",
+        "feature": "助動詞,*,*,*,特殊・ダ,基本形,だ,ダ,ダ,1/1,C1"
+      },
+      {
+        "surface": "から",
+        "reading": "カラ",
+        "pronunciation": "カラ",
+        "feature": "助詞,接続助詞,*,*,*,*,から,カラ,カラ,1/2,動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "　",
+        "feature": "記号,一般,*,*,*,*,。,。,　,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_tourism",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "周りのダンジョンにも観光に行ってみたい。",
+    "tokens": [
+      {
+        "surface": "周り",
+        "reading": "マワリ",
+        "pronunciation": "マワリ",
+        "feature": "名詞,一般,*,*,*,*,周り,マワリ,マワリ,0/3,C2"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "ダンジョン",
+        "reading": "ダンジョン",
+        "pronunciation": "ダンジョン",
+        "feature": "名詞,一般,*,*,*,*,ダンジョン,ダンジョン,ダンジョン,0/5,*"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "も",
+        "reading": "モ",
+        "pronunciation": "モ",
+        "feature": "助詞,係助詞,*,*,*,*,も,モ,モ,1/1,名詞%F1/動詞%F2@0/形容詞%F2@0"
+      },
+      {
+        "surface": "観光",
+        "reading": "カンコウ",
+        "pronunciation": "カンコー",
+        "feature": "名詞,サ変接続,*,*,*,*,観光,カンコウ,カンコー,0/4,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "み",
+        "reading": "ミ",
+        "pronunciation": "ミ",
+        "feature": "動詞,非自立,*,*,一段,連用形,みる,ミ,ミ,1/1,C3"
+      },
+      {
+        "surface": "たい",
+        "reading": "タイ",
+        "pronunciation": "タイ",
+        "feature": "助動詞,*,*,*,特殊・タイ,基本形,たい,タイ,タイ,1/2,動詞%F4@1"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_report",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "売上報告に行っていた。",
+    "tokens": [
+      {
+        "surface": "売上",
+        "reading": "ウリアゲ",
+        "pronunciation": "ウリアゲ",
+        "feature": "名詞,一般,*,*,*,*,売上,ウリアゲ,ウリアゲ,0/4,C2"
+      },
+      {
+        "surface": "報告",
+        "reading": "ホウコク",
+        "pronunciation": "ホーコク",
+        "feature": "名詞,サ変接続,*,*,*,*,報告,ホウコク,ホーコク,0/4,C2"
+      },
+      {
+        "surface": "に",
+        "reading": "ニ",
+        "pronunciation": "ニ",
+        "feature": "助詞,格助詞,一般,*,*,*,に,ニ,ニ,0/1,C4"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "い",
+        "reading": "イ",
+        "pronunciation": "イ",
+        "feature": "動詞,非自立,*,*,一段,連用形,いる,イ,イ,0/1,C4"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_storeroom",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "物置へと行って教えてあげる。",
+    "tokens": [
+      {
+        "surface": "物置",
+        "reading": "モノオキ",
+        "pronunciation": "モノオキ",
+        "feature": "名詞,一般,*,*,*,*,物置,モノオキ,モノオキ,3/4,C1"
+      },
+      {
+        "surface": "へ",
+        "reading": "ヘ",
+        "pronunciation": "エ",
+        "feature": "助詞,格助詞,一般,*,*,*,へ,ヘ,エ,1/1,C3"
+      },
+      {
+        "surface": "と",
+        "reading": "ト",
+        "pronunciation": "ト",
+        "feature": "助詞,格助詞,引用,*,*,*,と,ト,ト,1/1,形容詞%F1/動詞%F1"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "教え",
+        "reading": "オシエ",
+        "pronunciation": "オシエ",
+        "feature": "動詞,自立,*,*,一段,連用形,教える,オシエ,オシエ,0/3,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "あげる",
+        "reading": "アゲル",
+        "pronunciation": "アゲル",
+        "feature": "動詞,非自立,*,*,一段,基本形,あげる,アゲル,アゲル,0/3,C2"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_auxiliary",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "帝都の闇へ戻って行った。",
+    "tokens": [
+      {
+        "surface": "帝都",
+        "reading": "テイト",
+        "pronunciation": "テイト",
+        "feature": "名詞,一般,*,*,*,*,帝都,テイト,テイト,1/3,C1"
+      },
+      {
+        "surface": "の",
+        "reading": "ノ",
+        "pronunciation": "ノ",
+        "feature": "助詞,連体化,*,*,*,*,の,ノ,ノ,1/1,C3"
+      },
+      {
+        "surface": "闇",
+        "reading": "ヤミ",
+        "pronunciation": "ヤミ",
+        "feature": "名詞,一般,*,*,*,*,闇,ヤミ,ヤミ,2/2,C3"
+      },
+      {
+        "surface": "へ",
+        "reading": "ヘ",
+        "pronunciation": "エ",
+        "feature": "助詞,格助詞,一般,*,*,*,へ,ヘ,エ,1/1,C3"
+      },
+      {
+        "surface": "戻っ",
+        "reading": "モドッ",
+        "pronunciation": "モドッ",
+        "feature": "動詞,自立,*,*,五段・ラ行,連用タ接続,戻る,モドッ,モドッ,2/3,C1"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,非自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_path",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "答えは斜め上を行っていた。",
+    "tokens": [
+      {
+        "surface": "答え",
+        "reading": "コタエ",
+        "pronunciation": "コタエ",
+        "feature": "名詞,一般,*,*,*,*,答え,コタエ,コタエ,2/3,C1"
+      },
+      {
+        "surface": "は",
+        "reading": "ハ",
+        "pronunciation": "ワ",
+        "feature": "助詞,係助詞,*,*,*,*,は,ハ,ワ,1/1,C3"
+      },
+      {
+        "surface": "斜め上",
+        "reading": "ナナメウエ",
+        "pronunciation": "ナナメウエ",
+        "feature": "名詞,一般,*,*,*,*,斜め上,ナナメウエ,ナナメウエ,2/5,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "い",
+        "reading": "イ",
+        "pronunciation": "イ",
+        "feature": "動詞,非自立,*,*,一段,連用形,いる,イ,イ,0/1,C4"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "go_capture",
+    "allow_surface": "行っ",
+    "expected_reading": "イッ",
+    "text": "俺が行って捕獲して来た。",
+    "tokens": [
+      {
+        "surface": "俺",
+        "reading": "オレ",
+        "pronunciation": "オレ",
+        "feature": "名詞,代名詞,一般,*,*,*,俺,オレ,オレ,0/2,C3"
+      },
+      {
+        "surface": "が",
+        "reading": "ガ",
+        "pronunciation": "ガ",
+        "feature": "助詞,格助詞,一般,*,*,*,が,ガ,ガ,0/1,C4"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "捕獲",
+        "reading": "ホカク",
+        "pronunciation": "ホカク",
+        "feature": "名詞,サ変接続,*,*,*,*,捕獲,ホカク,ホカク,0/3,C2"
+      },
+      {
+        "surface": "し",
+        "reading": "シ",
+        "pronunciation": "シ",
+        "feature": "動詞,自立,*,*,サ変・スル,連用形,する,シ,シ,1/1,C3"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "来",
+        "reading": "キ",
+        "pronunciation": "キ",
+        "feature": "動詞,非自立,*,*,カ変・来ル,連用形,来る,キ,キ,1/1,C1"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "conduct_answer",
+    "allow_surface": "行っ",
+    "expected_reading": "オコナッ",
+    "text": "国会で答弁を行っている。",
+    "tokens": [
+      {
+        "surface": "国会",
+        "reading": "コッカイ",
+        "pronunciation": "コッカイ",
+        "feature": "名詞,一般,*,*,*,*,国会,コッカイ,コッカイ,0/4,C2"
+      },
+      {
+        "surface": "で",
+        "reading": "デ",
+        "pronunciation": "デ",
+        "feature": "助詞,格助詞,一般,*,*,*,で,デ,デ,1/1,C3"
+      },
+      {
+        "surface": "答弁",
+        "reading": "トウベン",
+        "pronunciation": "トーベン",
+        "feature": "名詞,サ変接続,*,*,*,*,答弁,トウベン,トーベン,1/4,C1"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "行っ",
+        "reading": "イッ",
+        "pronunciation": "イッ",
+        "feature": "動詞,自立,*,*,五段・カ行促音便,連用タ接続,行く,イッ,イッ,0/2,C2"
+      },
+      {
+        "surface": "て",
+        "reading": "テ",
+        "pronunciation": "テ",
+        "feature": "助詞,接続助詞,*,*,*,*,て,テ,テ,1/1,C3"
+      },
+      {
+        "surface": "いる",
+        "reading": "イル",
+        "pronunciation": "イル",
+        "feature": "動詞,非自立,*,*,一段,基本形,いる,イル,イル,0/2,C4"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  },
+  {
+    "id": "conduct_processing",
+    "allow_surface": "行っ",
+    "expected_reading": "オコナッ",
+    "text": "必要な処理を行った。",
+    "tokens": [
+      {
+        "surface": "必要",
+        "reading": "ヒツヨウ",
+        "pronunciation": "ヒツヨー",
+        "feature": "名詞,形容動詞語幹,*,*,*,*,必要,ヒツヨウ,ヒツヨー,0/4,C2"
+      },
+      {
+        "surface": "な",
+        "reading": "ナ",
+        "pronunciation": "ナ",
+        "feature": "助動詞,*,*,*,特殊・ダ,体言接続,だ,ナ,ナ,1/1,C3"
+      },
+      {
+        "surface": "処理",
+        "reading": "ショリ",
+        "pronunciation": "ショリ",
+        "feature": "名詞,サ変接続,*,*,*,*,処理,ショリ,ショリ,1/2,C3"
+      },
+      {
+        "surface": "を",
+        "reading": "ヲ",
+        "pronunciation": "ヲ",
+        "feature": "助詞,格助詞,一般,*,*,*,を,ヲ,ヲ,0/1,動詞%F5/名詞%F1"
+      },
+      {
+        "surface": "行っ",
+        "reading": "オコナッ",
+        "pronunciation": "オコナッ",
+        "feature": "動詞,自立,*,*,五段・ワ行促音便,連用タ接続,行う,オコナッ,オコナッ,0/4,C2"
+      },
+      {
+        "surface": "た",
+        "reading": "タ",
+        "pronunciation": "タ",
+        "feature": "助動詞,*,*,*,特殊・タ,基本形,た,タ,タ,1/1,C3"
+      },
+      {
+        "surface": "。",
+        "reading": "。",
+        "pronunciation": "。",
+        "feature": "記号,句点,*,*,*,*,。,。,。,1/1,*"
+      }
+    ]
+  }
+]

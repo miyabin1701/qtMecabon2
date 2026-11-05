@@ -271,6 +271,7 @@ private:
 
     QRect zoomInRect() const { return QRect(width() - 90, height() - 45, 60, 30); }
     QRect zoomOutRect() const { return QRect(width() - 160, height() - 45, 60, 30); }
+    QRect infoButtonRect() const { return QRect(width() - 230, height() - 45, 60, 30); }
     QRect menuButtonRect() const { 
 		QFontMetrics metrics(editorFont);
 		int buttonWidth = 40;

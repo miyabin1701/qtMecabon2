@@ -2,6 +2,7 @@
 
 #include "MecabParserThread.h"
 #include "Globals.h"
+#include "PipelineWaitTrace.h"
 #include "FastTextEntry.h"
 #include "VoiceEntry.h"
 #include "KanaConverter.h"
@@ -727,8 +728,12 @@ void MecabParserThread::run()
         aiThread->start();
         qDebug() << "MecabParserThread: AnalysisThread started, isRunning=" << aiThread->isRunning();
     }
+    PipelineWaitTrace inputWait("Mecab", "mecabQueue-empty");
+    PipelineWaitTrace preVoiceVoxBackpressure("Mecab", "openjtalkQueue-full");
+    PipelineWaitTrace dbLookupBackpressure("Mecab", "dbLookupQueue-full");
     while (true) {
         if (mecabQueue.empty()) {
+			inputWait.setWaiting(true);
             // キューが空のときだけ Stop チェック
             auto currentState = PlayStateManager::instance().getPlayState();
             if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
@@ -738,6 +743,7 @@ void MecabParserThread::run()
             QThread::msleep(10);
             continue;
         }
+		inputWait.setWaiting(false);
 
         MecabEntry entry = mecabQueue.waitAndPop();
 		if (!entry.isValid()) continue;
@@ -1585,6 +1591,7 @@ void MecabParserThread::run()
 					}
 				}
 				while (openjtalkQueue.full()) {
+					preVoiceVoxBackpressure.setWaiting(true);
 					if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 						PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 						mecabQueue.clear();
@@ -1596,6 +1603,7 @@ void MecabParserThread::run()
 					}
 					QThread::msleep(10);
 				}
+				preVoiceVoxBackpressure.setWaiting(false);
                 openjtalkQueue.push(je);
 				// ★ DB検索キューにも同一チャンクを積む（VoiceVox 処理と並行）
 				{
@@ -1617,6 +1625,7 @@ void MecabParserThread::run()
 					dbe.nextChunkHeadSurfaces = nextHeadSurfacesForDb;
 					dbe.nextChunkHeadPosids   = nextHeadPosidsForDb;
 					while (dbLookupQueue.full()) {
+						dbLookupBackpressure.setWaiting(true);
 						if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 							PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 							mecabQueue.clear();
@@ -1628,6 +1637,7 @@ void MecabParserThread::run()
 						}
 						QThread::msleep(10);
 					}
+					dbLookupBackpressure.setWaiting(false);
 					dbLookupQueue.push(dbe);
 				}
 				if (!unknown.isEmpty())
@@ -1690,6 +1700,7 @@ void MecabParserThread::run()
 			}
 			// ★ 行末チャンクのため次チャンク先頭は存在しない（nextChunkHead*は空のまま）
 			while (openjtalkQueue.full()) {
+				preVoiceVoxBackpressure.setWaiting(true);
 				if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 					PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 					mecabQueue.clear();
@@ -1701,6 +1712,7 @@ void MecabParserThread::run()
 				}
 				QThread::msleep(10);
 			}
+			preVoiceVoxBackpressure.setWaiting(false);
 			openjtalkQueue.push(je);
 			qDebug() << "MecabParserThread::run()openjtalkQueue.push:" << je.mecabKana;
 			// ★ DB検索キューにも同一チャンクを積む（VoiceVox 処理と並行）
@@ -1721,6 +1733,7 @@ void MecabParserThread::run()
 					dbe.baseSurfaces = bs;
 				}
 				while (dbLookupQueue.full()) {
+					dbLookupBackpressure.setWaiting(true);
 					if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 						PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 						mecabQueue.clear();
@@ -1732,6 +1745,7 @@ void MecabParserThread::run()
 					}
 					QThread::msleep(10);
 				}
+				dbLookupBackpressure.setWaiting(false);
 				dbLookupQueue.push(dbe);
 			}
 			if (!unknown.isEmpty())

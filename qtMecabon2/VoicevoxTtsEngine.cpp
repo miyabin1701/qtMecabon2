@@ -202,6 +202,7 @@ bool VoiceVoxTtsEngine::synthesize(const QString& text, QString& vvoxKana, QByte
 #include <QRegularExpression>
 #include <utility>
 #include "Globals.h"
+#include "TtsStallTrace.h"
 
 VoiceVoxTtsEngine::VoiceVoxTtsEngine() {
     initialized = VoiceVoxCoreWrapper::instance().ensureInitialized();
@@ -217,6 +218,7 @@ bool VoiceVoxTtsEngine::synthesize(const QString& text, QString& vvoxKana, QByte
     int speakerId = settings.vvox.speakerId;
     bool useGpu = settings.vvox.useGpu;
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-initialize-text"));
     if (!wrapper.initialize(speakerId, useGpu)) {
         qWarning() << "VoiceVoxCoreWrapper: Failed to initialize";
         return false;
@@ -226,12 +228,14 @@ bool VoiceVoxTtsEngine::synthesize(const QString& text, QString& vvoxKana, QByte
     char* queryJson = nullptr;
 
     // 0.16.x: audioQuery に options パラメータ無し
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-audio-query-text"), text.left(80));
     int result = wrapper.audioQuery(kanaUtf8.constData(), speakerId, &queryJson);
     if (result != VOICEVOX_RESULT_OK) {
         qWarning() << "[VoiceVox] audio_query failed";
         return false;
     }
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-json-parse-text"));
     QJsonParseError err;
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray(queryJson), &err);
     wrapper.freeCString(queryJson);
@@ -291,12 +295,14 @@ bool VoiceVoxTtsEngine::synthesize(const QString& text, QString& vvoxKana, QByte
     uintptr_t wavSize = 0;
     uint8_t* wavPtr = nullptr;
     auto synOpts = wrapper.makeSynthesisOpts();
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-synthesis-text"));
     int synResult = wrapper.synthesis(modifiedJson.constData(), speakerId, synOpts, &wavSize, &wavPtr);
     if (synResult != VOICEVOX_RESULT_OK) {
         qWarning() << "[VoiceVox] synthesis failed";
         return false;
     }
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-copy-wav-text"));
     wavData = QByteArray(reinterpret_cast<const char*>(wavPtr), static_cast<int>(wavSize));
     wrapper.freeWav(wavPtr);
     return true;
@@ -309,6 +315,7 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
     int speakerId = settings.vvox.speakerId;
     bool useGpu = settings.vvox.useGpu;
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-initialize-kana"));
     if (!wrapper.initialize(speakerId, useGpu)) {
         qWarning() << "VoiceVoxCoreWrapper: Failed to initialize";
         return false;
@@ -336,6 +343,7 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
     QByteArray kanaUtf8 = kana.toUtf8();
     char* queryJson = nullptr;
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-audio-query-kana"), kana.left(80));
     int result = wrapper.audioQueryFromKana(kanaUtf8.constData(), speakerId, &queryJson);
     if (result != VOICEVOX_RESULT_OK) {
         qWarning() << "[VoiceVox] audio_query_from_kana failed:" << result << "kana=" << kana;
@@ -347,6 +355,7 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
         return false;
     }
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-json-parse-kana"));
     QJsonParseError err;
     QJsonDocument doc = QJsonDocument::fromJson(QByteArray(queryJson), &err);
     wrapper.freeCString(queryJson);
@@ -394,12 +403,14 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
     uintptr_t wavSize = 0;
     uint8_t* wavPtr = nullptr;
     auto synOpts = wrapper.makeSynthesisOpts();
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-synthesis-kana"));
     int synResult = wrapper.synthesis(modifiedJson.constData(), speakerId, synOpts, &wavSize, &wavPtr);
     if (synResult != VOICEVOX_RESULT_OK) {
         qWarning() << "[VoiceVox] synthesis failed";
         return false;
     }
 
+    TtsStallTrace::updateCurrentStage(QStringLiteral("voicevox-copy-wav-kana"));
     wavData = QByteArray(reinterpret_cast<const char*>(wavPtr), static_cast<int>(wavSize));
     wrapper.freeWav(wavPtr);
     return true;

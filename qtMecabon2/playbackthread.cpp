@@ -1,6 +1,8 @@
 ﻿// PlaybackThread.cpp
 #include "PlaybackThread.h"
 #include "Globals.h"
+#include "PipelineWaitTrace.h"
+#include "TtsStallTrace.h"
 #include "profilemanager.h"
 #include "PlayState.h"
 #include <QDebug>
@@ -130,6 +132,9 @@ void PlaybackThread::stop() {
 
 void PlaybackThread::run() {
 	runFlags.fetch_or(Thread_Playback);
+    PipelineWaitTrace inputWait("Playback", "playbackQueue-empty");
+	QElapsedTimer ringFullTimer;
+	qint64 lastRingFullLogMs = 0;
 //	queue->clear();
     while (1/*!shouldStop*/) {
         auto currentState = PlayStateManager::instance().getPlayState();
@@ -140,6 +145,7 @@ void PlaybackThread::run() {
 
         PlaybackEntry entry;
         if (!queue->empty()) {
+			inputWait.setWaiting(false);
             entry = queue->waitAndPop();
             if (!entry.isValid()) {
                 auto s = PlayStateManager::instance().getPlayState();
@@ -147,6 +153,7 @@ void PlaybackThread::run() {
                 continue;
             }
         } else {
+			inputWait.setWaiting(true);
             // キューが空のときだけ Stop チェック
             if (currentState == PlayState::Stop || currentState == PlayState::PreStop) {
                 queue->clear();
@@ -162,6 +169,9 @@ void PlaybackThread::run() {
 			// 最中」にPreStopが確定してしまい、下の書き込みループ(offset<remaining.size())が
 			// 音声データを書き切る前に打ち切られ、最後の文の音声が途中で切れる不具合があった。
 			PipelineBusyGuard busyGuard;
+			TtsStallTrace playbackEntryTrace(entry.lineNumber(), entry.originalText().size(), 1,
+			                                 QStringLiteral("PlaybackEntryStall"));
+			playbackEntryTrace.setStage(QStringLiteral("entry-acquired"));
 			qDebug() << "PlaybackThread::run():" << entry.lineNumber();
 
 //		if (!lineQueue.full()) {
@@ -171,6 +181,7 @@ void PlaybackThread::run() {
 //		emit linePlaybackStarted(entry.lineNumber());  // ← 行番号を通知
         QByteArray wav = entry.data();
         WavInfo info;
+		playbackEntryTrace.setStage(QStringLiteral("wav-parse"));
         if (!info.parse(wav)) {
             qWarning() << "Invalid WAV format";
             continue;
@@ -181,6 +192,7 @@ void PlaybackThread::run() {
 //        }
 
         if (streamNeedsRecovery.exchange(false)) {
+			playbackEntryTrace.setStage(QStringLiteral("recovery-wait-stream-completion"));
             const unsigned int underflows = outputUnderflowCount.exchange(0);
             qWarning() << "Audio output became unstable; reopening the PortAudio stream"
                        << "underflows=" << underflows;
@@ -194,6 +206,7 @@ void PlaybackThread::run() {
             // USB機器の一時停止が5秒以上続いても、前の文の未再生部分を捨てない。
             // 再オープン後、保持した音声を先に再生してから次の文へ進む。
             closeStream(drained || bufferedBytes <= 0);
+			playbackEntryTrace.setStage(QStringLiteral("recovery-stream-closed"));
         }
 
         if (!stream || !isStreamCompatible(info)) {
@@ -201,11 +214,15 @@ void PlaybackThread::run() {
             // closeStream()を重ねて呼ぶと結局バッファを消してしまうため、
             // 既存streamがある場合だけ通常の完了待ち・クローズを行う。
             if (stream) {
+				playbackEntryTrace.setStage(QStringLiteral("format-change-wait-stream-completion"));
                 waitForStreamCompletion();
+				playbackEntryTrace.setStage(QStringLiteral("format-change-close-stream"));
                 closeStream();
             }
             bool opened = false;
             for (int attempt = 1; attempt <= 3 && !opened; ++attempt) {
+				playbackEntryTrace.setSegment(1, attempt, QStringLiteral("openStream"));
+				playbackEntryTrace.setStage(QStringLiteral("open-stream"));
                 opened = openStream(info);
                 if (!opened && attempt < 3) {
                     qWarning() << "Failed to open audio stream; retrying"
@@ -225,16 +242,44 @@ void PlaybackThread::run() {
 
 		QByteArray remaining = wav.mid(info.dataOffset);
 		int offset = 0;
+		playbackEntryTrace.setStage(QStringLiteral("ring-buffer-write"));
 
 		while (offset < remaining.size()) {
 			auto s = PlayStateManager::instance().getPlayState();
 			if (s == PlayState::Stop || s == PlayState::PreStop) break;
 			int writable = ringBuffer->getWritableSize();
 			if (writable > 0) {
+				ringFullTimer.invalidate();
+				lastRingFullLogMs = 0;
 				int chunkSize = std::min(writable, static_cast<int>(remaining.size() - offset));
 				ringBuffer->write(remaining.mid(offset, chunkSize));
 				offset += chunkSize;
 			} else {
+				if (s == PlayState::Play) {
+					if (!ringFullTimer.isValid()) {
+						ringFullTimer.start();
+						lastRingFullLogMs = 0;
+					}
+					const qint64 waited = ringFullTimer.elapsed();
+					if (waited >= 10000 && waited - lastRingFullLogMs >= 10000) {
+						lastRingFullLogMs = waited;
+						const int readable = ringBuffer ? ringBuffer->getReadableSize() : -1;
+						const int active = stream ? Pa_IsStreamActive(stream) : -1;
+						const QString event = QString(
+							"[PlaybackStall] ring-buffer-full elapsed=%1ms line=%2 "
+							"wavOffset=%3/%4 readable=%5 writable=%6 streamActive=%7 "
+							"underflows=%8 playbackQueue=%9 state=%10")
+							.arg(waited).arg(entry.lineNumber()).arg(offset).arg(remaining.size())
+							.arg(readable).arg(writable).arg(active)
+							.arg(outputUnderflowCount.load()).arg(playbackQueue.size())
+							.arg(static_cast<int>(s));
+						qWarning().noquote() << event;
+						logQueue.push(event);
+					}
+				} else {
+					ringFullTimer.invalidate();
+					lastRingFullLogMs = 0;
+				}
 				QThread::msleep(5);  // 小刻みに待つ
 			}
 		}

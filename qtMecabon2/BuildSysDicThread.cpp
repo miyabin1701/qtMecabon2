@@ -65,6 +65,37 @@ static bool canOpenDictionaryExclusively(const QString& path, QString* errorDeta
 
 // mycorpus/autocorpusが大きくなったら、古い確定文をcorpus_largeへ昇格する。
 // EOSまでを1ブロックとして扱い、各ファイルの最新分は個別補正用に残す。
+static bool stripUtf8BomFromCorpusInputs(const QString& seedDir, SharedQueue<QString>* logQueue)
+{
+    QDir dir(seedDir);
+    QStringList names = { QStringLiteral("corpus"), QStringLiteral("corpus_large") };
+    names.append(dir.entryList(
+        { QStringLiteral("mycorpus*.txt"), QStringLiteral("autocorpus*.txt") },
+        QDir::Files, QDir::Name));
+    names.removeDuplicates();
+
+    for (const QString& name : names) {
+        const QString path = dir.filePath(name);
+        QFile input(path);
+        if (!input.exists()) continue;
+        if (!input.open(QIODevice::ReadOnly)) return false;
+        QByteArray bytes = input.readAll();
+        input.close();
+        if (!bytes.startsWith("\xEF\xBB\xBF")) continue;
+
+        bytes.remove(0, 3);
+        QSaveFile output(path);
+        if (!output.open(QIODevice::WriteOnly)
+            || output.write(bytes) != bytes.size()
+            || !output.commit()) {
+            return false;
+        }
+        if (logQueue)
+            logQueue->push(QString("⚠ UTF-8 BOM除去（cost-train先頭表層の誤認防止）: %1").arg(name));
+    }
+    return true;
+}
+
 static bool compactUserCorpora(const QString& seedDir, SharedQueue<QString>* logQueue)
 {
     constexpr int kDefaultCompactThreshold = 10000;
@@ -1405,6 +1436,12 @@ void BuildSysDicThread::run() {
     }
 
     emit logMessage("=== コーパス整理 ===");
+    if (!stripUtf8BomFromCorpusInputs(seedDir, &localLog)) {
+        drainLog();
+        emit logMessage("❌ コーパスのUTF-8 BOM除去に失敗しました");
+        emit buildFinished(false);
+        return;
+    }
     if (!compactUserCorpora(seedDir, &localLog)) {
         drainLog();
         emit logMessage("❌ コーパス整理に失敗しました");

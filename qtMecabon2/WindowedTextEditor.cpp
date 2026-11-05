@@ -898,22 +898,34 @@ void WindowedTextEditor::waitForRunFlagsThen(std::function<void()> onDone, const
 	//   runFlagsが0に戻らずGUIスレッドが完全無応答（ウィンドウごとハング）になる不具合が
 	//   実機で発生した。MainWindow::closeEvent()のWeb取得完了待ちと同じ理由
 	//   （ブロッキングsleepでイベントループを止めるとその後何も処理できなくなる）で、
-	//   QTimerポーリング＋タイムアウト強制クリアに変更する。
+	//   QTimerポーリングに変更する。タイムアウト後も実ワーカーの終了を待ち、
+	//   runFlagsを強制クリアして新旧パイプラインを二重生存させない。
 	if (runFlags.load() == 0) {
 		onDone();
 		return;
 	}
 	auto elapsed = std::make_shared<QElapsedTimer>();
 	elapsed->start();
+	auto lastTimeoutLogMs = std::make_shared<qint64>(0);
 	QTimer* waitTimer = new QTimer(this);
-	connect(waitTimer, &QTimer::timeout, this, [this, waitTimer, elapsed, onDone, callerTag, timeoutMs]() {
-		if (runFlags.load() != 0 && elapsed->elapsed() < timeoutMs) {
+	connect(waitTimer, &QTimer::timeout, this,
+		[this, waitTimer, elapsed, lastTimeoutLogMs, onDone, callerTag, timeoutMs]() {
+		const int remaining = runFlags.load();
+		if (remaining != 0) {
+			const qint64 nowMs = elapsed->elapsed();
+			if (nowMs >= timeoutMs && nowMs - *lastTimeoutLogMs >= timeoutMs) {
+				*lastTimeoutLogMs = nowMs;
+				qWarning() << "[" << callerTag << "] worker shutdown still pending after"
+				           << nowMs << "ms; restart is blocked. remaining=" << remaining;
+
+				// Never forge completion by clearing runFlags. Keep every pipeline
+				// worker in PreStop and repeat the audio stop request. A replacement
+				// pipeline is created only after all workers clear their own bits.
+				PlayStateManager::instance().setPlayState(PlayState::PreStop);
+				if (playbackThread && playbackThread->isRunning())
+					playbackThread->stop();
+			}
 			return;
-		}
-		if (runFlags.load() != 0) {
-			qWarning() << "[" << callerTag << "] runFlags timeout after" << timeoutMs
-			           << "ms, forcing clear. remaining=" << runFlags.load();
-			runFlags.store(0);
 		}
 		waitTimer->stop();
 		waitTimer->deleteLater();
@@ -950,9 +962,13 @@ void WindowedTextEditor::onPlayPauseClicked() {
                     playbackThread->stop();
                 waitForRunFlagsThen([this]() {
                     mecabQueue.clear();
+                    fastTextQueue.clear();
+                    dbLookupQueue.clear();
                     openjtalkQueue.clear();
                     ttsQueue.clear();
                     playbackQueue.clear();
+                    lineQueue.clear();
+                    g_dbResultMap.clear();
                     // aiAnalysisQueue はクリアしない（AnalysisThread が処理し終えてからDB登録）
                     PlayStateManager::instance().setPlayState(PlayState::Stop);
                     startPlayback();  // 再帰呼び出し不要、直接起動
@@ -997,9 +1013,13 @@ void WindowedTextEditor::onStopClicked() {
 			// 再生される」ように見える不具合があった。Pause→再開のneedRestart分岐と
 			// 同様に、Stop時も全キューをフラッシュする。
 			mecabQueue.clear();
+			fastTextQueue.clear();
+			dbLookupQueue.clear();
 			openjtalkQueue.clear();
 			ttsQueue.clear();
 			playbackQueue.clear();
+			lineQueue.clear();
+			g_dbResultMap.clear();
 			if (canvas) {
 				canvas->updateMruLine();
 			}

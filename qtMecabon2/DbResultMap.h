@@ -50,6 +50,13 @@ public:
         return doneChunks_.contains(chunkId);
     }
 
+    // Stop後の新規再生へ前セッションのDB補正結果を持ち越さない。
+    void clear() {
+        QMutexLocker lk(&mutex_);
+        map_.clear();
+        doneChunks_.clear();
+    }
+
 private:
     mutable QMutex mutex_;
     QHash<uint64_t, QString> map_;
