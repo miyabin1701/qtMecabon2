@@ -300,6 +300,39 @@ if (text.isEmpty()) continue;
 		// 「既補正トークン」と判定され、旧tokenIndexのDB補正に上書きされない。
 		bool lexicalReadingCorrected = false;
 		for (int i = 0; i < surfaces.size() && i < mecabKanas.size(); ++i) {
+			// 「今日使う分だけ」の数量・範囲を表す「分」はブン。
+			if (surfaces[i] == QStringLiteral("分") && i + 1 < surfaces.size()
+			    && surfaces[i + 1] == QStringLiteral("だけ")
+			    && mecabKanas[i] != QStringLiteral("ブン")) {
+				mecabKanas[i] = QStringLiteral("ブン");
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 分 だけ→ブンダケ"));
+			}
+			// 慣用句「溜息を吐く」は「つく」。単独の「吐く」には適用しない。
+			if (surfaces[i] == QStringLiteral("吐い") && i >= 2
+			    && surfaces[i - 2] == QStringLiteral("溜息")
+			    && surfaces[i - 1] == QStringLiteral("を")
+			    && mecabKanas[i] != QStringLiteral("ツイ")) {
+				mecabKanas[i] = QStringLiteral("ツイ");
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 溜息 を 吐い→タメイキヲツイ"));
+			}
+			// 汚染辞書により名詞「食べに（ショクベニ）」が選ばれた場合の防御。
+			if (surfaces[i] == QStringLiteral("食べに")
+			    && mecabKanas[i] == QStringLiteral("ショクベニ")) {
+				mecabKanas[i] = QStringLiteral("タベニ");
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 食べに ショクベニ→タベニ"));
+			}
+			// 報告例「丸い水の玉」。水＋の全般には広げず対象表現に限定する。
+			if (surfaces[i] == QStringLiteral("水") && i + 2 < surfaces.size()
+			    && surfaces[i + 1] == QStringLiteral("の")
+			    && surfaces[i + 2] == QStringLiteral("玉")
+			    && mecabKanas[i] != QStringLiteral("ミズ")) {
+				mecabKanas[i] = QStringLiteral("ミズ");
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 水 の 玉→ミズノタマ"));
+			}
 			// MeCabが「一」「家」に分けても、連続表記「一家」は常にイッカ。
 			if (surfaces[i] == QStringLiteral("一") && i + 1 < surfaces.size()
 			    && i + 1 < mecabKanas.size() && surfaces[i + 1] == QStringLiteral("家")) {
