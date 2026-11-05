@@ -7244,7 +7244,13 @@ void TextCanvas::exportMisreadReport()
                 if (c.lineNumber >= 0) { bookmarkLine = c.lineNumber; break; }
             }
             if (bookmarkLine < 0) bookmarkLine = registrationCursorLine;
-            const QString label = !comment.isEmpty() ? comment : tr("誤読レポート");
+            // 一覧で同じ作品・同じ行付近の誤読を区別して選べるよう、
+            // 自由コメントの有無にかかわらず対象語彙を必ずラベルへ含める。
+            QString label = targetSurface.isEmpty()
+                ? tr("誤読レポート")
+                : tr("誤読: %1").arg(targetSurface);
+            if (!comment.isEmpty())
+                label += QStringLiteral(" / ") + comment;
             ProfileManager::instance().addBookmark(registrationFilePath, bookmarkLine, label);
         }
     }
