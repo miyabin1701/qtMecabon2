@@ -133,6 +133,7 @@ qt_add_executable(qtMecabon2
     Globals.h Globals.cpp mecab.h
     KanaConverter.h KanaConverter.cpp
     MecabDllWrapper.h MecabDllWrapper.cpp
+    LongTokenNBest.h LongTokenNBest.cpp
     PreVoiceVoxAnalysisThread.h PreVoiceVoxAnalysisThread.cpp
     PreVoiceVoxEntry.h
     MecabEntry.h

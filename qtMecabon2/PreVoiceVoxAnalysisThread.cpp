@@ -7,6 +7,7 @@
 #include "KanaConverter.h"
 #include "Jumanpp.h"
 #include "PipelineWaitTrace.h"
+#include "LongTokenNBest.h"
 #include <QCoreApplication>
 #include <QDebug>
 #include <QProcess>
@@ -125,6 +126,15 @@ void PreVoiceVoxAnalysisThread::run()
 
 		qDebug() << "PreVoiceVoxAnalysisThread::run():" << entry.originalText << entry.mecabPosid;
 
+		// VoiceVox/Juman++ と同時に、独立した tagger/lattice で N-best 長語彙候補を探索する。
+		// 共有するのは読み取り専用の MeCab model だけで、通常解析の lattice には触れない。
+		const QString nbestInput = QString(entry.originalText).remove(u' ');
+		QElapsedTimer longTokenTotalTimer;
+		longTokenTotalTimer.start();
+		QFuture<LongTokenNBestResult> longTokenFuture = QtConcurrent::run([nbestInput]() {
+			return selectLongTokenNBest(nbestInput, 20, 1500);
+		});
+
 		QString text = entry.originalText.trimmed();
 		text = KanaConverter::convertNumericText(text);
 
@@ -177,6 +187,29 @@ if (text.isEmpty()) continue;
                           .arg(predictTimer.elapsed()).arg(entry.lineNumber).arg(text.left(40)));
         }
         qDebug() << "predictKana END:" << kanaOutput;
+
+		// VoiceVox予測中に並列実行していた長語彙候補をここで合流する。
+		// 明確な長語化がない場合は adopted=false となり、従来経路を完全に維持する。
+		QElapsedTimer longTokenWaitTimer;
+		longTokenWaitTimer.start();
+		const LongTokenNBestResult longToken = longTokenFuture.result();
+		const qint64 longTokenWaitMs = longTokenWaitTimer.elapsed();
+		if (longToken.adopted) {
+			const QString before = entry.originalText;
+			entry.originalText = longToken.surfaces.join(u' ');
+			entry.mecabKana = longToken.readings.join(u' ');
+			entry.mecabBaseForm = longToken.baseForms.join(u' ');
+			entry.mecabPosid = longToken.posids;
+			surfaces = longToken.surfaces;
+			logQueue.push(QString("[LongTokenNBest] %1 -> %2 cost +%3 total=%4ms joinWait=%5ms")
+			              .arg(before, entry.originalText)
+			              .arg(longToken.adoptedCost - longToken.bestCost)
+			              .arg(longTokenTotalTimer.elapsed())
+			              .arg(longTokenWaitMs));
+		} else if (longTokenWaitMs >= 20) {
+			logQueue.push(QString("[LongTokenNBest] joinWait=%1ms total=%2ms (従来経路を維持)")
+			              .arg(longTokenWaitMs).arg(longTokenTotalTimer.elapsed()));
+		}
 
 		// Juman++結果でVoiceVox読みとMeCab読みを補正
 		QStringList mecabKanas = entry.mecabKana.split(u' ');  // SkipEmptyParts禁止: ？→""等の空スロットを保持してsurfacesとインデックスを揃える
@@ -670,6 +703,7 @@ if (text.isEmpty()) continue;
         fentry.origMecabKana = origMecabKana;          // Juman++補正前（ログ用）
         fentry.mecabBaseForm = entry.mecabBaseForm;
         fentry.mecabPosid = entry.mecabPosid;
+        fentry.longTokenNBestAdopted = longToken.adopted;
         fentry.voicevoxKana    = kanaOutput.trimmed();
         fentry.voicevoxKanaRaw = kanaOutputRaw.trimmed();  // _/'記号付き生カナ
         if (hasHomograph && jumanFuture.isValid())

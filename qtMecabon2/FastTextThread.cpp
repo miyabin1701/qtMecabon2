@@ -531,7 +531,7 @@ bool retcode = false;
             // 検索が終わる前にここへ到達すると、間に合わなかった補正が握り潰される
             // （例: 何日→なんにち のContextReadingDb補正が欠落し「なにひ」になる）。
             // 最大500msだけ完了を待つ（Stop/PreStop要求時は即座に抜ける）。
-            {
+            if (!entry.longTokenNBestAdopted) {
                 QElapsedTimer waitTimer; waitTimer.start();
                 while (!g_dbResultMap.isChunkDone(entry.chunkId) && waitTimer.elapsed() < 500) {
                     auto s = PlayStateManager::instance().getPlayState();
@@ -571,7 +571,11 @@ bool retcode = false;
                     qDebug() << "[FastTextThread] DB補正skip(Juman++既補正優先):" << surfaces[i] << mecabKanas[i];
                     continue;
                 }
-                QString dbReading = g_dbResultMap.lookup(entry.chunkId, i);
+                // N-bestで境界が変わったチャンクに、旧MeCab境界のtokenIndex結果を
+                // 当てると別語を補正してしまう。該当チャンクは安全側でDB補正を見送る。
+                QString dbReading = entry.longTokenNBestAdopted
+                    ? QString()
+                    : g_dbResultMap.lookup(entry.chunkId, i);
                 // 補正生成側で防いだ結果が間に合わない場合や、古い結果が残る経路への
                 // 最終安全弁。元のMeCab読みがシャなら「者」は人・職業等の接尾成分なので、
                 // 文脈非依存の既定値モノで上書きしない。

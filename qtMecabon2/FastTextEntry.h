@@ -18,6 +18,7 @@ struct FastTextEntry {
     QString voicevoxKana;			// VoiceVox出力カナ（_/'記号除去済み）
     QString voicevoxKanaRaw;		// VoiceVox出力カナ（_/'記号付き原文）
     QString correctedKana;			// fasttextで修正された読み仮名（将来拡張）
+    bool longTokenNBestAdopted = false; // N-bestで分かち境界を変更（旧境界のDB結果は適用しない）
     QVector<bool> dbCorrected;      // ★ per-token: true = DB補正済み
 	unsigned short prevChunkTailPosid = 0;  // 前チャンク末尾品詞ID（先頭トークンのprev_pos用）
 	QString prevChunkTailSurface;           // 前チャンク末尾表層形（先頭トークン読み補正用）
