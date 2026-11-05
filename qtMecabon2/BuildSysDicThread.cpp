@@ -810,11 +810,11 @@ static bool applyMatrixAdjustments(
 }
 
 // -----------------------------------------------------------------------
-// MeCab 単語コストの表層・読み限定補正
+// MeCab 単語コストの文字長・表層読み限定補正
 // -----------------------------------------------------------------------
 
-// seed/word_cost_adjust.def（タブ区切り: surface TAB reading TAB delta）を読み込み、
-// dict-gen が生成した outDir/*.csv のうち表層と読みが完全一致する行だけを補正する。
+// dict-gen が生成した outDir/*.csv の一般語へ文字長ボーナスを適用した後、
+// seed/word_cost_adjust.def（タブ区切り: surface TAB reading TAB delta）の個別補正を加える。
 // *.wordcost.orig を基準に毎回再生成するため、最終インデックスだけを再実行しても二重適用しない。
 static bool applyWordCostAdjustments(
     const QString& seedDir,
@@ -857,11 +857,16 @@ static bool applyWordCostAdjustments(
         seen.insert(key);
         rules.append({ surface, reading, delta, 0 });
     }
-    if (rules.isEmpty()) return true;
-
     const QFileInfoList csvFiles = QDir(outDir).entryInfoList({ "*.csv" }, QDir::Files, QDir::Name);
     int changedFiles = 0;
     int changedRows = 0;
+    int lengthAdjustedRows = 0;
+    static const QSet<QString> lengthBonusSubPos = {
+        QStringLiteral("一般"), QStringLiteral("サ変接続"),
+        QStringLiteral("形容動詞語幹"), QStringLiteral("副詞可能")
+    };
+    static const QRegularExpression japaneseWord(
+        QStringLiteral("^[一-龯々〆ヵヶぁ-んァ-ヶー]+$"));
     for (const QFileInfo& info : csvFiles) {
         const QString csvPath = info.absoluteFilePath();
         const QString originalPath = csvPath + ".wordcost.orig";
@@ -874,20 +879,32 @@ static bool applyWordCostAdjustments(
         int fileMatches = 0;
         while (!originalStream.atEnd()) {
             QString line = originalStream.readLine();
-            for (Rule& rule : rules) {
-                if (!line.startsWith(rule.surface + ',')) continue;
-                QStringList fields = line.split(',', Qt::KeepEmptyParts);
-                // surface,left-id,right-id,cost,品詞...,base,reading,pron,...
-                if (fields.size() < 12 || fields[0] != rule.surface || fields[11] != rule.reading) continue;
+            QStringList fields = line.split(',', Qt::KeepEmptyParts);
+            // surface,left-id,right-id,cost,品詞,品詞細分類...,base,reading,pron,...
+            if (fields.size() >= 12) {
                 bool costOk = false;
                 const int oldCost = fields[3].toInt(&costOk);
-                if (!costOk) continue;
-                fields[3] = QString::number(qBound(-32768, oldCost + rule.delta, 32767));
-                line = fields.join(',');
-                ++rule.matches;
-                ++changedRows;
-                ++fileMatches;
-                break;
+                int delta = 0;
+                const int surfaceLength = fields[0].size();
+                if (costOk && surfaceLength >= 2
+                    && fields[4] == QStringLiteral("名詞")
+                    && lengthBonusSubPos.contains(fields[5])
+                    && japaneseWord.match(fields[0]).hasMatch()) {
+                    delta -= qMin(2000, 500 * (surfaceLength - 1));
+                    ++lengthAdjustedRows;
+                }
+                for (Rule& rule : rules) {
+                    if (fields[0] != rule.surface || fields[11] != rule.reading) continue;
+                    delta += rule.delta;
+                    ++rule.matches;
+                    break;
+                }
+                if (costOk && delta != 0) {
+                    fields[3] = QString::number(qBound(-32768, oldCost + delta, 32767));
+                    line = fields.join(',');
+                    ++changedRows;
+                    ++fileMatches;
+                }
             }
             outputLines.append(line);
         }
@@ -916,6 +933,8 @@ static bool applyWordCostAdjustments(
         ++changedFiles;
     }
 
+    if (logQueue) logQueue->push(QString("🔧 文字長コスト: 2文字=-500 / 3文字=-1000 / 4文字=-1500 / 5文字以上=-2000 (%1行)")
+                                 .arg(lengthAdjustedRows));
     for (const Rule& rule : rules) {
         if (rule.matches == 0) {
             if (logQueue) logQueue->push(QString("❌ 単語コスト補正対象なし: %1/%2")
@@ -928,7 +947,7 @@ static bool applyWordCostAdjustments(
                                                           : QString::number(rule.delta))
                                      .arg(rule.matches));
     }
-    if (logQueue) logQueue->push(QString("✅ 単語コスト補正完了: %1行 / %2ファイル更新")
+    if (logQueue) logQueue->push(QString("✅ 文字長・単語コスト補正完了: %1行 / %2ファイル更新")
                                  .arg(changedRows).arg(changedFiles));
     return true;
 }
