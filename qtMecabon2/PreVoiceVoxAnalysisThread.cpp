@@ -220,6 +220,36 @@ if (text.isEmpty()) continue;
 		QStringList mecabKanas = entry.mecabKana.split(u' ');  // SkipEmptyParts禁止: ？→""等の空スロットを保持してsurfacesとインデックスを揃える
 		const QString origMecabKana = entry.mecabKana;  // Juman++補正前の生MeCab読み（ログ用）
 
+		// 実レポートで反復確認でき、表層だけで安全に限定できる読みを先に確定する。
+		// origMecabKana は補正前のまま保持するため、FastTextThread側でも
+		// 「既補正トークン」と判定され、旧tokenIndexのDB補正に上書きされない。
+		bool lexicalReadingCorrected = false;
+		for (int i = 0; i < surfaces.size() && i < mecabKanas.size(); ++i) {
+			// MeCabが「一」「家」に分けても、連続表記「一家」は常にイッカ。
+			if (surfaces[i] == QStringLiteral("一") && i + 1 < surfaces.size()
+			    && i + 1 < mecabKanas.size() && surfaces[i + 1] == QStringLiteral("家")) {
+				mecabKanas[i] = QStringLiteral("イッカ");
+				mecabKanas[i + 1].clear();
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 一 家→イッカ"));
+				++i;
+				continue;
+			}
+			// 独立語「他」+格助詞「に」は「ほかに」。音読みタは複合語側に限定する。
+			if (surfaces[i] == QStringLiteral("他") && i + 1 < surfaces.size()
+			    && surfaces[i + 1] == QStringLiteral("に")
+			    && mecabKanas[i] != QStringLiteral("ホカ")) {
+				mecabKanas[i] = QStringLiteral("ホカ");
+				lexicalReadingCorrected = true;
+				logQueue.push(QStringLiteral("  LexicalFix: 他 に→ホカニ"));
+			}
+		}
+		if (lexicalReadingCorrected) {
+			entry.mecabKana = mecabKanas.join(u' ');
+			kanaOutput = entry.mecabKana;
+			kanaOutputRaw.clear();
+		}
+
 		// VoiceVoxがスペース区切りで返さなかった（単一ブロック）場合の補正:
 		// surfacesが複数あるのにvvPartsが1つの場合でも、
 		// VoiceVoxの結果がMeCab読みの単純結合と一致する場合は正常（例: "ヤメタ"="ヤメ"+"タ"）→フォールバック不要
@@ -461,6 +491,15 @@ if (text.isEmpty()) continue;
 					if (i + c < mecabKanas.size()) mecabReading += mecabKanas[i + c];
 				}
 				if (jumanReading == mecabReading) continue;
+				// 「開ける」をMeCabがアケと選んでいる場合はその読みを維持する。
+				// Juman++のヒラケは「道が開ける」等には正しいが、「扉を開ける」等の
+				// 他動詞用法まで表層単位で上書きするため、正しい1-bestを壊さない。
+				if (surfaces[i] == QStringLiteral("開け")
+				    && mecabReading.startsWith(QStringLiteral("アケ"))
+				    && jumanReading.startsWith(QStringLiteral("ヒラケ"))) {
+					logQueue.push(QStringLiteral("  Juman++fix skip: 開け アケを維持"));
+					continue;
+				}
 				// 「一目で分かる／分かる」は一見しただけで、の意なのでヒトメ。
 				// Juman++の熟語読みイチモクによる上書きを限定的に防ぐ。
 				const int afterJumanKey = i + combinedCount;
