@@ -15,16 +15,21 @@ struct Candidate {
     bool hasUnknown = false;
 };
 
-long lengthScore(const QStringList& surfaces)
+// 同じ原文を構成する2経路を左から比較し、最初に境界が異なる位置で
+// より長いトークンを取る方を優先する（leftmost-longest）。
+// 例: 名|前書き より 名前|書き、一|足先 より 一足|先。
+int compareLeftmostLongest(const QStringList& lhs, const QStringList& rhs)
 {
-    long score = 0;
-    static const QRegularExpression japanese(QStringLiteral("[一-龯々〆ヵヶぁ-んァ-ヶ]"));
-    for (const QString& surface : surfaces) {
-        if (!surface.contains(japanese)) continue;
-        const long length = surface.size();
-        score += length * length;
+    const int count = qMin(lhs.size(), rhs.size());
+    for (int i = 0; i < count; ++i) {
+        if (lhs[i] == rhs[i]) continue;
+        if (lhs[i].size() != rhs[i].size())
+            return lhs[i].size() > rhs[i].size() ? 1 : -1;
+        const int textOrder = QString::compare(lhs[i], rhs[i], Qt::CaseSensitive);
+        if (textOrder != 0) return textOrder > 0 ? 1 : -1;
     }
-    return score;
+    if (lhs.size() == rhs.size()) return 0;
+    return lhs.size() < rhs.size() ? 1 : -1;
 }
 
 Candidate readCandidate(MecabDllWrapper& wrapper, mecab_model_t* model,
@@ -83,8 +88,6 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
     Candidate selected;
     Candidate longest;
     Candidate splitCompetitor;
-    long selectedScore = 0;
-    long longestScore = 0;
     bool hasSplitCompetitor = false;
     bool sawAlternative = false;
     bool sawWithinCost = false;
@@ -96,9 +99,7 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
         if (rank == 0) {
             best = candidate;
             selected = candidate;
-            selectedScore = lengthScore(candidate.surfaces);
             longest = candidate;
-            longestScore = selectedScore;
             result.bestCost = candidate.cost;
             result.originalSurfaces = candidate.surfaces;
         } else if (!candidate.hasUnknown
@@ -109,18 +110,11 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
                 continue;
             }
             sawWithinCost = true;
-            const long score = lengthScore(candidate.surfaces);
-            if (score > longestScore
-                || (score == longestScore && candidate.surfaces.size() < longest.surfaces.size())) {
+            if (compareLeftmostLongest(candidate.surfaces, longest.surfaces) > 0) {
                 longest = candidate;
-                longestScore = score;
             }
-            // 長さスコアが増え、かつトークン数も増えない場合だけ採用する。
-            // 同数・同長の境界移動（一+足先 / 一足+先）は判断材料がないため触らない。
-            if (score > selectedScore
-                && candidate.surfaces.size() <= selected.surfaces.size()) {
+            if (compareLeftmostLongest(candidate.surfaces, selected.surfaces) > 0) {
                 selected = candidate;
-                selectedScore = score;
             }
         }
         if (!wrapper.latticeNext(lattice)) break;
@@ -129,20 +123,16 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
     // コスト範囲外も含む全N-bestから最も長語化した経路を選び、その経路より
     // 細かい分割の最安候補と比較する。これが辞書コスト調整の監査材料になる。
     longest = best;
-    longestScore = lengthScore(best.surfaces);
     const QString joinedSurface = best.surfaces.join(QString());
     for (const Candidate& candidate : allCandidates) {
         if (candidate.hasUnknown || candidate.surfaces.join(QString()) != joinedSurface) continue;
-        const long score = lengthScore(candidate.surfaces);
-        if (score > longestScore
-            || (score == longestScore && candidate.surfaces.size() < longest.surfaces.size())) {
+        if (compareLeftmostLongest(candidate.surfaces, longest.surfaces) > 0) {
             longest = candidate;
-            longestScore = score;
         }
     }
     for (const Candidate& candidate : allCandidates) {
         if (candidate.hasUnknown || candidate.surfaces.join(QString()) != joinedSurface) continue;
-        if (lengthScore(candidate.surfaces) >= longestScore) continue;
+        if (compareLeftmostLongest(candidate.surfaces, longest.surfaces) >= 0) continue;
         if (!hasSplitCompetitor || candidate.cost < splitCompetitor.cost) {
             splitCompetitor = candidate;
             hasSplitCompetitor = true;
