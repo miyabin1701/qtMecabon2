@@ -96,6 +96,17 @@ void PreVoiceVoxAnalysisThread::run()
 	runFlags.fetch_or(Thread_VoiceVox);
 	PipelineWaitTrace inputWait("PreVoiceVox", "openjtalkQueue-empty");
 	PipelineWaitTrace outputBackpressure("PreVoiceVox", "fastTextQueue-full");
+	qint64 longTokenExamined = 0;
+	qint64 longTokenAdopted = 0;
+	qint64 longTokenNoAlternative = 0;
+	qint64 longTokenCostRange = 0;
+	qint64 longTokenNoLengthGain = 0;
+	auto logLongTokenSummary = [&]() {
+		logQueue.push(QString("[LongTokenSummary] 検査=%1 / 置換=%2 / 長語候補なし=%3 / コスト範囲外=%4 / 長さ利得なし=%5")
+		              .arg(longTokenExamined).arg(longTokenAdopted)
+		              .arg(longTokenNoAlternative).arg(longTokenCostRange)
+		              .arg(longTokenNoLengthGain));
+	};
     while (true) {
         if (openjtalkQueue.empty()) {
 			inputWait.setWaiting(true);
@@ -119,6 +130,7 @@ void PreVoiceVoxAnalysisThread::run()
 			auto s = PlayStateManager::instance().getPlayState();
 			if (s == PlayState::Stop || s == PlayState::PreStop) {
 				openjtalkQueue.clear();
+				logLongTokenSummary();
 				runFlags.fetch_and(~Thread_VoiceVox);
 				return;
 			}
@@ -193,6 +205,13 @@ if (text.isEmpty()) continue;
 		QElapsedTimer longTokenWaitTimer;
 		longTokenWaitTimer.start();
 		const LongTokenNBestResult longToken = longTokenFuture.result();
+		++longTokenExamined;
+		switch (longToken.outcome) {
+		case LongTokenNBestResult::Outcome::Adopted:       ++longTokenAdopted; break;
+		case LongTokenNBestResult::Outcome::NoAlternative: ++longTokenNoAlternative; break;
+		case LongTokenNBestResult::Outcome::CostRange:     ++longTokenCostRange; break;
+		case LongTokenNBestResult::Outcome::NoLengthGain:  ++longTokenNoLengthGain; break;
+		}
 		const qint64 longTokenWaitMs = longTokenWaitTimer.elapsed();
 		if (longToken.adopted) {
 			const QString before = entry.originalText;
@@ -206,14 +225,11 @@ if (text.isEmpty()) continue;
 			// VoiceVox入力にも反映し、旧境界のアクセント列は再利用しない。
 			kanaOutput = entry.mecabKana;
 			kanaOutputRaw.clear();
-			logQueue.push(QString("[LongTokenNBest] %1 -> %2 cost +%3 total=%4ms joinWait=%5ms")
+			logQueue.push(QString("[LongTokenFix] %1 -> %2 / cost差=%3 / total=%4ms / joinWait=%5ms")
 			              .arg(before, entry.originalText)
 			              .arg(longToken.adoptedCost - longToken.bestCost)
 			              .arg(longTokenTotalTimer.elapsed())
 			              .arg(longTokenWaitMs));
-		} else if (longTokenWaitMs >= 20) {
-			logQueue.push(QString("[LongTokenNBest] joinWait=%1ms total=%2ms (従来経路を維持)")
-			              .arg(longTokenWaitMs).arg(longTokenTotalTimer.elapsed()));
 		}
 
 		// Juman++結果でVoiceVox読みとMeCab読みを補正
@@ -760,6 +776,7 @@ if (text.isEmpty()) continue;
 			if (PlayStateManager::instance().getPlayState() == PlayState::Stop ||
 				PlayStateManager::instance().getPlayState() == PlayState::PreStop) {
 				openjtalkQueue.clear();
+				logLongTokenSummary();
 				runFlags.fetch_and(~Thread_VoiceVox);
 				return;  // 再生停止中なら抜ける
 			}
@@ -769,5 +786,6 @@ if (text.isEmpty()) continue;
         fastTextQueue.push(fentry);
 		qDebug() << "PreVoiceVoxAnalysisThread::run()fastTextQueue.push:" << fentry.voicevoxKana;
     }
+	logLongTokenSummary();
 	runFlags.fetch_and(~Thread_VoiceVox);
 }

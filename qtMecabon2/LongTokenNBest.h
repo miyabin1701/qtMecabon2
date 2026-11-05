@@ -5,7 +5,15 @@
 #include <QVector>
 
 struct LongTokenNBestResult {
+    enum class Outcome {
+        Adopted,
+        NoAlternative,
+        CostRange,
+        NoLengthGain
+    };
+
     bool adopted = false;
+    Outcome outcome = Outcome::NoAlternative;
     long bestCost = 0;
     long adoptedCost = 0;
     QStringList originalSurfaces;

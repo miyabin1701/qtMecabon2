@@ -82,6 +82,8 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
     Candidate best;
     Candidate selected;
     long selectedScore = 0;
+    bool sawAlternative = false;
+    bool sawWithinCost = false;
     for (int rank = 0; rank < candidateCount; ++rank) {
         Candidate candidate = readCandidate(wrapper, model, lattice);
         if (candidate.surfaces.isEmpty()) break;
@@ -91,9 +93,14 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
             selectedScore = lengthScore(candidate.surfaces);
             result.bestCost = candidate.cost;
             result.originalSurfaces = candidate.surfaces;
-        } else if (candidate.cost - best.cost <= maxCostDelta
-                   && !candidate.hasUnknown
+        } else if (!candidate.hasUnknown
                    && candidate.surfaces.join(QString()) == best.surfaces.join(QString())) {
+            sawAlternative = true;
+            if (candidate.cost - best.cost > maxCostDelta) {
+                if (!wrapper.latticeNext(lattice)) break;
+                continue;
+            }
+            sawWithinCost = true;
             const long score = lengthScore(candidate.surfaces);
             // 長さスコアが増え、かつトークン数も増えない場合だけ採用する。
             // 同数・同長の境界移動（一+足先 / 一足+先）は判断材料がないため触らない。
@@ -109,8 +116,15 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
     wrapper.destroyLattice(lattice);
     wrapper.destroyTagger(tagger);
 
-    if (selected.surfaces == best.surfaces) return result;
+    if (selected.surfaces == best.surfaces) {
+        result.outcome = !sawAlternative
+            ? LongTokenNBestResult::Outcome::NoAlternative
+            : (!sawWithinCost ? LongTokenNBestResult::Outcome::CostRange
+                              : LongTokenNBestResult::Outcome::NoLengthGain);
+        return result;
+    }
     result.adopted = true;
+    result.outcome = LongTokenNBestResult::Outcome::Adopted;
     result.adoptedCost = selected.cost;
     result.surfaces = selected.surfaces;
     result.posids = selected.posids;
