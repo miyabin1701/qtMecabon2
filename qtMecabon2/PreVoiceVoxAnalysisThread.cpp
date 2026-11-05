@@ -201,6 +201,11 @@ if (text.isEmpty()) continue;
 			entry.mecabBaseForm = longToken.baseForms.join(u' ');
 			entry.mecabPosid = longToken.posids;
 			surfaces = longToken.surfaces;
+			// predictKana はN-bestと並列で旧分割を基に完了しているため、その結果を
+			// 残すとログ上だけ直って実際の発声が変わらない。採用したMeCab読みを
+			// VoiceVox入力にも反映し、旧境界のアクセント列は再利用しない。
+			kanaOutput = entry.mecabKana;
+			kanaOutputRaw.clear();
 			logQueue.push(QString("[LongTokenNBest] %1 -> %2 cost +%3 total=%4ms joinWait=%5ms")
 			              .arg(before, entry.originalText)
 			              .arg(longToken.adoptedCost - longToken.bestCost)
