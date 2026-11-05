@@ -81,16 +81,24 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
 
     Candidate best;
     Candidate selected;
+    Candidate longest;
+    Candidate splitCompetitor;
     long selectedScore = 0;
+    long longestScore = 0;
+    bool hasSplitCompetitor = false;
     bool sawAlternative = false;
     bool sawWithinCost = false;
+    QVector<Candidate> allCandidates;
     for (int rank = 0; rank < candidateCount; ++rank) {
         Candidate candidate = readCandidate(wrapper, model, lattice);
         if (candidate.surfaces.isEmpty()) break;
+        allCandidates.append(candidate);
         if (rank == 0) {
             best = candidate;
             selected = candidate;
             selectedScore = lengthScore(candidate.surfaces);
+            longest = candidate;
+            longestScore = selectedScore;
             result.bestCost = candidate.cost;
             result.originalSurfaces = candidate.surfaces;
         } else if (!candidate.hasUnknown
@@ -102,6 +110,11 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
             }
             sawWithinCost = true;
             const long score = lengthScore(candidate.surfaces);
+            if (score > longestScore
+                || (score == longestScore && candidate.surfaces.size() < longest.surfaces.size())) {
+                longest = candidate;
+                longestScore = score;
+            }
             // 長さスコアが増え、かつトークン数も増えない場合だけ採用する。
             // 同数・同長の境界移動（一+足先 / 一足+先）は判断材料がないため触らない。
             if (score > selectedScore
@@ -111,6 +124,37 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
             }
         }
         if (!wrapper.latticeNext(lattice)) break;
+    }
+
+    // コスト範囲外も含む全N-bestから最も長語化した経路を選び、その経路より
+    // 細かい分割の最安候補と比較する。これが辞書コスト調整の監査材料になる。
+    longest = best;
+    longestScore = lengthScore(best.surfaces);
+    const QString joinedSurface = best.surfaces.join(QString());
+    for (const Candidate& candidate : allCandidates) {
+        if (candidate.hasUnknown || candidate.surfaces.join(QString()) != joinedSurface) continue;
+        const long score = lengthScore(candidate.surfaces);
+        if (score > longestScore
+            || (score == longestScore && candidate.surfaces.size() < longest.surfaces.size())) {
+            longest = candidate;
+            longestScore = score;
+        }
+    }
+    for (const Candidate& candidate : allCandidates) {
+        if (candidate.hasUnknown || candidate.surfaces.join(QString()) != joinedSurface) continue;
+        if (lengthScore(candidate.surfaces) >= longestScore) continue;
+        if (!hasSplitCompetitor || candidate.cost < splitCompetitor.cost) {
+            splitCompetitor = candidate;
+            hasSplitCompetitor = true;
+        }
+    }
+    if (hasSplitCompetitor) {
+        result.auditAvailable = true;
+        result.bestIsLongest = (best.surfaces == longest.surfaces);
+        result.longestCost = longest.cost;
+        result.splitCost = splitCompetitor.cost;
+        result.longestSurfaces = longest.surfaces;
+        result.splitSurfaces = splitCompetitor.surfaces;
     }
 
     wrapper.destroyLattice(lattice);

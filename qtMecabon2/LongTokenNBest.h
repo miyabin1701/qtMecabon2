@@ -14,9 +14,15 @@ struct LongTokenNBestResult {
 
     bool adopted = false;
     Outcome outcome = Outcome::NoAlternative;
+    bool auditAvailable = false;
+    bool bestIsLongest = false;
     long bestCost = 0;
     long adoptedCost = 0;
+    long longestCost = 0;
+    long splitCost = 0;
     QStringList originalSurfaces;
+    QStringList longestSurfaces;
+    QStringList splitSurfaces;
     QStringList surfaces;
     QStringList readings;
     QStringList baseForms;

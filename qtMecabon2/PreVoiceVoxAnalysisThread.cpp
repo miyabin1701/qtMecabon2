@@ -101,9 +101,15 @@ void PreVoiceVoxAnalysisThread::run()
 	qint64 longTokenNoAlternative = 0;
 	qint64 longTokenCostRange = 0;
 	qint64 longTokenNoLengthGain = 0;
+	qint64 longTokenAuditCases = 0;
+	qint64 longTokenBestWins = 0;
+	qint64 longTokenSplitWins = 0;
+	qint64 longTokenReranked = 0;
 	auto logLongTokenSummary = [&]() {
-		logQueue.push(QString("[LongTokenSummary] 検査=%1 / 置換=%2 / 長語候補なし=%3 / コスト範囲外=%4 / 長さ利得なし=%5")
+		logQueue.push(QString("[LongTokenSummary] 検査=%1 / 置換=%2 / 長語監査=%3 / 長語1位=%4 / 分割1位=%5 / 再順位付け=%6 / 長語候補なし=%7 / コスト範囲外=%8 / 長さ利得なし=%9")
 		              .arg(longTokenExamined).arg(longTokenAdopted)
+		              .arg(longTokenAuditCases).arg(longTokenBestWins)
+		              .arg(longTokenSplitWins).arg(longTokenReranked)
 		              .arg(longTokenNoAlternative).arg(longTokenCostRange)
 		              .arg(longTokenNoLengthGain));
 	};
@@ -211,6 +217,28 @@ if (text.isEmpty()) continue;
 		case LongTokenNBestResult::Outcome::NoAlternative: ++longTokenNoAlternative; break;
 		case LongTokenNBestResult::Outcome::CostRange:     ++longTokenCostRange; break;
 		case LongTokenNBestResult::Outcome::NoLengthGain:  ++longTokenNoLengthGain; break;
+		}
+		if (longToken.auditAvailable) {
+			++longTokenAuditCases;
+			const QString longPath = longToken.longestSurfaces.join(QStringLiteral("+"));
+			const QString splitPath = longToken.splitSurfaces.join(QStringLiteral("+"));
+			if (longToken.bestIsLongest) {
+				++longTokenBestWins;
+				logQueue.push(QString("[LongTokenAudit] LONG_SELECTED / long=%1 / split=%2 / 余裕=%3")
+				              .arg(longPath, splitPath)
+				              .arg(longToken.splitCost - longToken.longestCost));
+			} else {
+				++longTokenSplitWins;
+				const qint64 shortage = qMax<qint64>(0, longToken.longestCost - longToken.bestCost + 1);
+				const bool rerankedToLongest = longToken.adopted
+				    && longToken.surfaces == longToken.longestSurfaces;
+				if (rerankedToLongest) ++longTokenReranked;
+				logQueue.push(QString("[LongTokenAudit] %1 / split=%2 / long=%3 / cost不足=%4 / 推奨追加補正=-%4以下")
+				              .arg(rerankedToLongest ? QStringLiteral("RERANKED")
+				                                     : QStringLiteral("SPLIT_SELECTED"),
+				                   splitPath, longPath)
+				              .arg(shortage));
+			}
 		}
 		const qint64 longTokenWaitMs = longTokenWaitTimer.elapsed();
 		if (longToken.adopted) {
