@@ -17,6 +17,29 @@
 #include <QtConcurrent>
 #include <QFuture>
 #include <QElapsedTimer>
+#include <QDateTime>
+#include <QMutex>
+
+namespace {
+
+void appendLongTokenAuditFile(const QString& line)
+{
+    // 補正値調整中のデバッグ採取専用。通常利用時はファイルI/Oを発生させない。
+    if (!ProfileManager::instance().settings().other.showReadingLog) return;
+
+    static QMutex mutex;
+    QMutexLocker locker(&mutex);
+    const QString dirPath = ProfileManager::misreadReportDir();
+    if (!QDir().mkpath(dirPath)) return;
+    QFile file(QDir(dirPath).filePath(QStringLiteral("long_token_audit.log")));
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) return;
+    QTextStream stream(&file);
+    stream.setEncoding(QStringConverter::Utf8);
+    stream << QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"))
+           << ' ' << line << '\n';
+}
+
+} // namespace
 
 // juman_correct.txt をアプリフォルダからロードして返す（起動後初回のみ読み込み）
 const QSet<QString>& jumanCorrectSet()
@@ -106,12 +129,14 @@ void PreVoiceVoxAnalysisThread::run()
 	qint64 longTokenSplitWins = 0;
 	qint64 longTokenReranked = 0;
 	auto logLongTokenSummary = [&]() {
-		logQueue.push(QString("[LongTokenSummary] 検査=%1 / 置換=%2 / 長語監査=%3 / 長語1位=%4 / 分割1位=%5 / 再順位付け=%6 / 長語候補なし=%7 / コスト範囲外=%8 / 長さ利得なし=%9")
+		const QString line = QString("[LongTokenSummary] 検査=%1 / 置換=%2 / 長語監査=%3 / 長語1位=%4 / 分割1位=%5 / 再順位付け=%6 / 長語候補なし=%7 / コスト範囲外=%8 / 長さ利得なし=%9")
 		              .arg(longTokenExamined).arg(longTokenAdopted)
 		              .arg(longTokenAuditCases).arg(longTokenBestWins)
 		              .arg(longTokenSplitWins).arg(longTokenReranked)
 		              .arg(longTokenNoAlternative).arg(longTokenCostRange)
-		              .arg(longTokenNoLengthGain));
+		              .arg(longTokenNoLengthGain);
+		logQueue.push(line);
+		appendLongTokenAuditFile(line);
 	};
     while (true) {
         if (openjtalkQueue.empty()) {
@@ -224,20 +249,24 @@ if (text.isEmpty()) continue;
 			const QString splitPath = longToken.splitSurfaces.join(QStringLiteral("+"));
 			if (longToken.bestIsLongest) {
 				++longTokenBestWins;
-				logQueue.push(QString("[LongTokenAudit] LONG_SELECTED / long=%1 / split=%2 / 余裕=%3")
+				const QString auditLine = QString("[LongTokenAudit] LONG_SELECTED / long=%1 / split=%2 / 余裕=%3")
 				              .arg(longPath, splitPath)
-				              .arg(longToken.splitCost - longToken.longestCost));
+				              .arg(longToken.splitCost - longToken.longestCost);
+				logQueue.push(auditLine);
+				appendLongTokenAuditFile(auditLine);
 			} else {
 				++longTokenSplitWins;
 				const qint64 shortage = qMax<qint64>(0, longToken.longestCost - longToken.bestCost + 1);
 				const bool rerankedToLongest = longToken.adopted
 				    && longToken.surfaces == longToken.longestSurfaces;
 				if (rerankedToLongest) ++longTokenReranked;
-				logQueue.push(QString("[LongTokenAudit] %1 / split=%2 / long=%3 / cost不足=%4 / 推奨追加補正=-%4以下")
+				const QString auditLine = QString("[LongTokenAudit] %1 / split=%2 / long=%3 / cost不足=%4 / 推奨追加補正=-%4以下")
 				              .arg(rerankedToLongest ? QStringLiteral("RERANKED")
 				                                     : QStringLiteral("SPLIT_SELECTED"),
 				                   splitPath, longPath)
-				              .arg(shortage));
+				              .arg(shortage);
+				logQueue.push(auditLine);
+				appendLongTokenAuditFile(auditLine);
 			}
 		}
 		const qint64 longTokenWaitMs = longTokenWaitTimer.elapsed();
@@ -253,11 +282,13 @@ if (text.isEmpty()) continue;
 			// VoiceVox入力にも反映し、旧境界のアクセント列は再利用しない。
 			kanaOutput = entry.mecabKana;
 			kanaOutputRaw.clear();
-			logQueue.push(QString("[LongTokenFix] %1 -> %2 / cost差=%3 / total=%4ms / joinWait=%5ms")
+			const QString fixLine = QString("[LongTokenFix] %1 -> %2 / cost差=%3 / total=%4ms / joinWait=%5ms")
 			              .arg(before, entry.originalText)
 			              .arg(longToken.adoptedCost - longToken.bestCost)
 			              .arg(longTokenTotalTimer.elapsed())
-			              .arg(longTokenWaitMs));
+			              .arg(longTokenWaitMs);
+			logQueue.push(fixLine);
+			appendLongTokenAuditFile(fixLine);
 		}
 
 		// Juman++結果でVoiceVox読みとMeCab読みを補正
