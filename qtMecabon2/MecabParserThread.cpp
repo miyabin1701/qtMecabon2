@@ -1223,6 +1223,21 @@ void MecabParserThread::run()
 				}
 			}
 
+			// 「一＋漢語」の促音化。MeCabが熟語を「一/勝」のように分割すると、
+			// 一をイチと出力してしまうため、確認済みの語頭だけを限定補正する。
+			// 一律にイッへ変えると「一番」等を壊すので、語彙ごとの集合に限定する。
+			if (surface == QStringLiteral("一") && n->next && n->next->surface
+			    && n->next->length > 0) {
+				const QString nextSurface = QString::fromUtf8(n->next->surface, n->next->length);
+				static const QSet<QString> sokuonOneCompounds = {
+					QStringLiteral("勝"), QStringLiteral("石"), QStringLiteral("敗"),
+					QStringLiteral("生"), QStringLiteral("章"), QStringLiteral("笑"),
+					QStringLiteral("将")
+				};
+				if (kana == QStringLiteral("イチ") && sokuonOneCompounds.contains(nextSurface))
+					kana = QStringLiteral("イッ");
+			}
+
 			// 家 カ/ケ 判定: 前トークンが固有名詞または爵位（侯爵等）→ ケ（侯爵家・田中家）
 			// 前トークンが活動・分野名詞 → カのまま（音楽家・武道家）
 			if (surface == "家" && kana == "カ") {
