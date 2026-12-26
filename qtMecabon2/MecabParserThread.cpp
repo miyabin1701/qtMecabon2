@@ -690,6 +690,11 @@ void MecabParserThread::run()
 		});
 		dbLookupThread->start();
 	}
+	// DbLookupThreadは初回起動時にBERTモデルをロードする。準備前に解析を
+	// 進めるとFastText側の500ms待機を超え、開始直後のDB補正が欠落するため、
+	// モデルとDBの準備が完了してからMeCab入力を処理する。
+	while (dbLookupThread && !dbLookupThread->isReady())
+		QThread::msleep(10);
 	QVector<QByteArray> argStorage;
 	QVector<char*> argv;
 	MecabDllWrapper::instance().buildArgumentsForModelNew(argStorage, argv);

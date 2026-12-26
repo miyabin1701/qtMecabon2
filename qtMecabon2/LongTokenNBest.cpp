@@ -3,6 +3,7 @@
 #include "KanaConverter.h"
 #include "MecabDllWrapper.h"
 
+#include <QHash>
 #include <QRegularExpression>
 
 namespace {
@@ -56,6 +57,43 @@ Candidate readCandidate(MecabDllWrapper& wrapper, mecab_model_t* model,
         candidate.hasUnknown |= node->stat == MECAB_UNK_NODE;
     }
     return candidate;
+}
+
+// A longer-token path may also select a different dictionary entry for a
+// token whose character span did not change.  That is unrelated to joining
+// the boundary and can corrupt a correct reading; for example:
+//   best: 下 + に + 隠れ(カクレ)
+//   long: 下に     + 隠れ(ガクレ)
+// Keep auditing such paths, but never adopt them as a long-token correction.
+bool preservesSharedTokenReadings(const Candidate& best, const Candidate& candidate)
+{
+    QHash<QString, QString> bestReadings;
+    int offset = 0;
+    for (int i = 0; i < best.surfaces.size(); ++i) {
+        const QString& surface = best.surfaces[i];
+        const int end = offset + surface.size();
+        const QString key = QStringLiteral("%1:%2:%3").arg(offset).arg(end).arg(surface);
+        bestReadings.insert(key, KanaConverter::extractKanaFromFeature(best.features.value(i)));
+        offset = end;
+    }
+
+    offset = 0;
+    for (int i = 0; i < candidate.surfaces.size(); ++i) {
+        const QString& surface = candidate.surfaces[i];
+        const int end = offset + surface.size();
+        const QString key = QStringLiteral("%1:%2:%3").arg(offset).arg(end).arg(surface);
+        const auto it = bestReadings.constFind(key);
+        if (it != bestReadings.cend()) {
+            const QString candidateReading =
+                KanaConverter::extractKanaFromFeature(candidate.features.value(i));
+            if (!it.value().isEmpty() && !candidateReading.isEmpty()
+                && it.value() != candidateReading) {
+                return false;
+            }
+        }
+        offset = end;
+    }
+    return true;
 }
 
 } // namespace
@@ -113,7 +151,8 @@ LongTokenNBestResult selectLongTokenNBest(const QString& rawText,
             if (compareLeftmostLongest(candidate.surfaces, longest.surfaces) > 0) {
                 longest = candidate;
             }
-            if (compareLeftmostLongest(candidate.surfaces, selected.surfaces) > 0) {
+            if (preservesSharedTokenReadings(best, candidate)
+                && compareLeftmostLongest(candidate.surfaces, selected.surfaces) > 0) {
                 selected = candidate;
             }
         }

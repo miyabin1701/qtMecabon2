@@ -958,7 +958,12 @@ void TtsSynthesisThread::run()
 						r.replace(u'/', u' ');
 						return r;
 					};
-					bool ok = vvEngine
+					// create_audio_query_from_kana は各アクセント句にアクセント情報が必要。
+					// マーカーが一つもない読み（例: "ミツ ノ サ ... ミタイ、"）を
+					// スペース→/変換だけで渡すと result=13 になるため、この場合は最初から
+					// 通常のテキスト経路へ送り、VOICEVOX にアクセントを推定させる。
+					const bool hasAccentMarkers = seg.text.contains(u'\'') || seg.text.contains(u'_');
+					bool ok = (vvEngine && hasAccentMarkers)
 						? synthesizeWithRetry([&]() { return vvEngine->synthesizeFromKana(seg.text, segVvox, segWav); }, "kana")
 						: synthesizeWithRetry([&]() { return engine->synthesize(stripAccentMarkers(seg.text), segVvox, segWav); }, "text");
 					if (!ok && vvEngine) {

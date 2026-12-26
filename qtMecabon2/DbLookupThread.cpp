@@ -39,6 +39,7 @@ DbLookupThread::DbLookupThread(QObject* parent) : QThread(parent) {}
 
 void DbLookupThread::run()
 {
+    ready_.store(false, std::memory_order_release);
     // このスレッドはトークン（漢字含む語）ごとにContextReadingDb/VocabularyDbへ
     // 小さなSELECTを大量に発行する（DiskI/O多発の主因）。読み上げ中の常時HDDアクセスが
     // 他プロセスの動作に影響するとのユーザー報告を受け、Windowsの
@@ -54,7 +55,10 @@ void DbLookupThread::run()
     // プロセス内で初回のみロード(442MBのONNXモデルを再生開始のたびに読み直さないため)。
     // モデル未配置/ロード失敗時はnullptrが返り、以降は従来通りContextReadingDb等のみで動作する。
     BertHomographPredictor* bertPredictor = getBertHomographPredictor(ProfileManager::bertModelDir());
-    dbLookupQueue.clear();
+    // キューの初期化は再生開始・停止を管理する側で行う。
+    // ここでBERT初回ロード後にclearすると、そのロード中にMeCab側が積んだ
+    // 開始直後のチャンクを消し、文脈DB補正が欠落する。
+    ready_.store(true, std::memory_order_release);
 
     PipelineWaitTrace inputWait("DbLookup", "dbLookupQueue-empty");
     while (true) {
@@ -117,6 +121,7 @@ void DbLookupThread::run()
             };
             const QString prev1 = prevSurfaceAt(1);
             const QString prev2 = prevSurfaceAt(2);
+            const QString prev3 = prevSurfaceAt(3);
             const QString basePrev1 = prevBaseAt(1);
             const QString basePrev2 = prevBaseAt(2);
 
@@ -465,6 +470,18 @@ void DbLookupThread::run()
             else if (surface == QStringLiteral("塩水")
                      && next1.startsWith(QStringLiteral("入れ")))
                 confirmedReading = QStringLiteral("シオミズ");
+            // 「入れ」は「入れる(イレ)」と「入る(ハイレ)」が同形になる。
+            // 確認済み文だけを前後文脈まで含めて限定し、「箱には入れません」や
+            // 「塩水を入れ」などの他動詞用法へハイレを波及させない。
+            else if (surface == QStringLiteral("入れ")
+                     && ((prev1 == QStringLiteral("は")
+                          && prev2 == QStringLiteral("に")
+                          && prev3 == QStringLiteral("我々")
+                          && next1.startsWith(QStringLiteral("ませ")))
+                         || (prev1 == QStringLiteral("に")
+                             && prev2 == QStringLiteral("塔")
+                             && next1 == QStringLiteral("ない"))))
+                confirmedReading = QStringLiteral("ハイレ");
             else if (surface == QStringLiteral("分") && prev1 == QStringLiteral("の")
                      && prev2 == QStringLiteral("ここ") && next1 == QStringLiteral("だけ"))
                 confirmedReading = QStringLiteral("ブン");

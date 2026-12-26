@@ -326,6 +326,13 @@ bool VoiceVoxTtsEngine::synthesizeFromKana(const QString& kanaText, QString& vvo
     QString kana = kanaText.trimmed();
     kana.replace(QRegularExpression("\\s+"), QStringLiteral("/"));
 
+    // 分かち書きで句読点が独立トークンになっていると、上の空白変換により
+    // 「ミタイ/、」のような並びになる。VOICEVOX の kana 文法では句読点の
+    // 直前にアクセント句区切りを置けないため、句読点へ隣接する / は除去する。
+    // 句読点自体は残し、VOICEVOX 側の通常のポーズ解釈に渡す。
+    kana.replace(QRegularExpression(QStringLiteral("/+(?=[、。？！])")), QString());
+    kana.replace(QRegularExpression(QStringLiteral("(?<=[、。？！])/+")), QString());
+
     // 小書き母音が単独アクセント句になるとVoiceVoxのkanaパーサーが
     // result=13を返す（例: "/ァ'/", "/ェ'"）。句内の「ファ」「シェ」等は
     // 正しい複合モーラなので触らず、マーカーを除く本文が1文字だけの句に限定して
